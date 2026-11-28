@@ -55,6 +55,73 @@ private slots:
         QCOMPARE(loader.lastSession(), QStringLiteral("proj1"));
     }
 
+    // Regression (user report 2026-11-28): "the app keeps restoring
+    // fold_demo.html even after I closed it." Root cause: saveSession dumped a
+    // FROZEN m_entries that only changed on Session > Save — so every autosave
+    // tick re-wrote the same restore-time copy. The fix: a live provider the
+    // writer consults at save time, reflecting the tab set as it is RIGHT NOW.
+    void save_session_collects_the_live_tab_set_at_write_time() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        SessionManager m;
+        m.setSessionsDir(dir.path());
+        // The "open files" source starts as fold_demo (what the app restored).
+        QStringList openFiles{ QStringLiteral("/tmp/fold_demo.html") };
+        m.setEntryProvider([&openFiles]() {
+            QVector<SessionManager::Entry> out;
+            for (int i = 0; i < openFiles.size(); ++i)
+                out.append({ QUrl::fromLocalFile(openFiles[i]), 0, 0, i });
+            return out;
+        });
+
+        // Simulate the restore-time seed writing the old state.
+        m.setEntries(m.collectFromProvider());
+        m.saveSession("last");
+        QVERIFY(m.restoreSession("last"));
+        QCOMPARE(m.entries().size(), 1);
+
+        // The user CLOSES fold_demo and OPENS a different file. No Session > Save
+        // happens — only the provider's underlying view changed.
+        openFiles.clear();
+        openFiles << QStringLiteral("/tmp/real_work.md");
+
+        // The NEXT write must reflect the change (this is the autosave tick and
+        // the quit saver both going through the same path).
+        m.saveSession("last");
+        QVERIFY(m.restoreSession("last"));
+        const auto entries = m.entries();
+        QCOMPARE(entries.size(), 1);
+        QCOMPARE(entries[0].fileUrl, QUrl::fromLocalFile("/tmp/real_work.md"));
+        QVERIFY2(!entries[0].fileUrl.toString().contains("fold_demo"),
+                 "the stale restored file survived a write that should have dropped it");
+    }
+
+    // Same path, empty tab set: closing EVERYTHING must persist an empty
+    // session, so the next launch does not resurrect files that are gone.
+    void save_session_persists_an_empty_tab_set() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        SessionManager m;
+        m.setSessionsDir(dir.path());
+        QStringList openFiles{ QStringLiteral("/tmp/fold_demo.html") };
+        m.setEntryProvider([&openFiles]() {
+            QVector<SessionManager::Entry> out;
+            for (int i = 0; i < openFiles.size(); ++i)
+                out.append({ QUrl::fromLocalFile(openFiles[i]), 0, 0, i });
+            return out;
+        });
+        m.setEntries(m.collectFromProvider());
+        m.saveSession("last");
+
+        openFiles.clear();                 // the user closed every file
+        m.saveSession("last");
+
+        QVERIFY(m.restoreSession("last"));
+        QCOMPARE(m.entries().size(), 0);
+        QCOMPARE(m.lastSession(), QStringLiteral("last"));
+    }
+
     void restore_missing_session_returns_false() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

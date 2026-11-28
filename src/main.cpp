@@ -628,11 +628,10 @@ int main(int argc, char** argv)
         }
         return entries;
     };
-    QObject::connect(&app, &QCoreApplication::aboutToQuit, &sessions, [&]() {
-        const auto entries = collectSessionEntries();
-        if (!entries.isEmpty())
-            sessions.setEntries(entries);
-    });
+    // NOTE: the entry set is now pushed to SessionManager via
+    // sessions.setEntryProvider(collectSessionEntries) (see the "Session LIVE
+    // source" block below) -- consulted at each write, so there is no
+    // quit-time refresh handler here and nothing races the saver's order.
     // Opens a restored entry set (files, active tab, cursor) - shared by the
     // launch-time restore AND the Session > Restore Last menu.
     auto restoreEntries = [&tabs](const QVector<SessionManager::Entry>& entries) {
@@ -755,6 +754,16 @@ int main(int argc, char** argv)
                          crtSettings.restoreDevBrightness();   // don't persist CRT_KATE_BRIGHT
                          crtSettings.save();
                      });
+    // Session LIVE source (bug 2026-11-28, Xadium: "keeps restoring
+    // fold_demo.html even after I closed it"). Register collectSessionEntries as
+    // SessionManager's provider NOW, before any writer fires. The old wiring
+    // refreshed m_entries in a SECOND aboutToQuit handler that Qt ran AFTER
+    // SessionManager's own saver (connection order), so the saver always saw the
+    // restore-time copy; the autosave tick had no provider at all and dumped the
+    // same frozen set every cadence. With a provider, saveSession and the quit
+    // saver both collect the live tab set at write time -- ordering no longer
+    // matters and an empty tab set persists correctly.
+    sessions.setEntryProvider(collectSessionEntries);
 
     // Task 12: apply the editor font size (Turbo Vision default 16px,
     // user-changeable via Settings > Editor/Appearance) to every view, now and
@@ -1258,8 +1267,11 @@ int main(int argc, char** argv)
     // SessionManager::takeSnapshot) - at the user's configured cadence. The
     // sink keeps crt-autosave free of a SessionManager dependency.
     autosave.setSessionSink([&sessions]() {
-        if (!sessions.entries().isEmpty())
-            sessions.takeSnapshot();
+        // Always snapshot, even with zero files open: the provider collects the
+        // live tab set, and an empty write is what makes "I closed everything"
+        // stick across the next launch (the isEmpty guard kept resurrecting the
+        // last non-empty restore forever).
+        sessions.takeSnapshot();
     });
     autosave.setIntervalSeconds(crtSettings.autosaveIntervalSeconds());
     autosave.start();

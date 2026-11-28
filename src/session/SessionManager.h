@@ -4,6 +4,7 @@
 #include <QStringList>
 #include <QUrl>
 #include <QVector>
+#include <functional>
 #include <QDateTime>
 
 // Named session manager: snapshots "which files were open, where the cursor
@@ -29,6 +30,15 @@ public:
     void setEntries(const QVector<Entry>& entries);
     QVector<Entry> entries() const;
 
+    // Live tab-set provider (bug 2026-11-28). The writer consults this at SAVE
+    // time so every snapshot reflects the files that are open RIGHT NOW, not a
+    // copy frozen at restore / Session > Save. main.cpp points it at
+    // collectSessionEntries, which is the single source of "what is open".
+    using EntryProvider = std::function<QVector<Entry>()>;
+    void setEntryProvider(EntryProvider provider);
+    // Returns the live set when a provider is wired, else the stored entries.
+    QVector<Entry> collectFromProvider() const;
+
     void saveSession(const QString& name);
     bool restoreSession(const QString& name);
     // Autosave round: write a timestamped snapshot "auto-YYYYMMDD-HHMMSS.json"
@@ -47,4 +57,5 @@ private:
 
     QString m_dir;
     QVector<Entry> m_entries;
+    EntryProvider m_entryProvider;
 };

@@ -33,7 +33,10 @@ SessionManager::SessionManager(QObject* parent)
     // Auto-save on quit: re-snapshot whatever the last restore/save named.
     connect(qApp, &QCoreApplication::aboutToQuit, this, [this]() {
         const QString last = lastSession();
-        if (!last.isEmpty() && !m_entries.isEmpty())
+        // Always write, even an EMPTY set: closing every file must persist
+        // "nothing open" so the next launch does not resurrect them. The entry
+        // set is collected live by saveSession (via the provider).
+        if (!last.isEmpty())
             saveSession(last);
     });
 }
@@ -43,6 +46,16 @@ QString SessionManager::sessionsDir() const { return m_dir; }
 
 void SessionManager::setEntries(const QVector<Entry>& entries) { m_entries = entries; }
 QVector<SessionManager::Entry> SessionManager::entries() const { return m_entries; }
+
+void SessionManager::setEntryProvider(EntryProvider provider)
+{
+    m_entryProvider = std::move(provider);
+}
+
+QVector<SessionManager::Entry> SessionManager::collectFromProvider() const
+{
+    return m_entryProvider ? m_entryProvider() : m_entries;
+}
 
 QString SessionManager::filePathFor(const QString& name) const
 {
@@ -93,7 +106,12 @@ void SessionManager::saveSession(const QString& name)
 {
     QDir().mkpath(m_dir);
     QJsonArray arr;
-    const auto entries = m_entries;
+    // Collect the LIVE tab set at write time (bug 2026-11-28). Before this,
+    // saveSession dumped a frozen m_entries that only changed on restore or
+    // Session > Save, so the autosave tick re-wrote the same restore-time copy
+    // forever and a file the user closed came back on every launch.
+    const auto entries = collectFromProvider();
+    m_entries = entries;   // keep the cache coherent for entries() readers
     for (const Entry& e : entries) {
         QJsonObject o;
         o.insert(QStringLiteral("fileUrl"), e.fileUrl.toString());
