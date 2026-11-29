@@ -127,8 +127,10 @@ void TvModal::addButton(const QString& text, int role)
     connect(button, &QPushButton::clicked, this, [this, role] {
         if (role == Accept)
             accept();
-        else
+        else if (role == Reject)
             reject();
+        else
+            finish(role);   // custom role: close reporting THAT role (TvModal.h)
     });
     m_buttons.append({button, role, QRect()});
     layoutChildren();
@@ -172,13 +174,17 @@ int TvModal::cellHeight() const
 
 void TvModal::accept()
 {
-    emit finished(Accept);
-    hide();
+    finish(Accept);
 }
 
 void TvModal::reject()
 {
-    emit finished(Reject);
+    finish(Reject);
+}
+
+void TvModal::finish(int role)
+{
+    emit finished(role);
     hide();
 }
 

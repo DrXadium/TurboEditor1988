@@ -2394,12 +2394,39 @@ int main(int argc, char** argv)
     // Same family as the other CRT_KATE_* probes; unset in normal runs.
     if (const QByteArray closeOut = qgetenv("CRT_KATE_CLOSEPROBE"); !closeOut.isEmpty()) {
         const int delay = qEnvironmentVariableIntValue("CRT_KATE_CLOSEPROBE_DELAY");
+        const QByteArray choiceArg = qgetenv("CRT_KATE_CLOSEPROBE_CHOICE");
         QTimer::singleShot(delay > 0 ? delay : 1500, &app,
-                           [&app, &tabs, closeOut, &engine]() {
+                           [&app, &tabs, closeOut, choiceArg, &shell, &engine]() {
             if (KTextEditor::Document* d = tabs.activeDocument())
                 d->setText(QStringLiteral("modified for close probe"));
-            if (auto* win = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0)))
+            // Click the requested plate WHILE the funnel's nested loop runs -
+            // what a real mouse click does. Scheduled BEFORE close() because
+            // close() blocks inside the funnel until a plate is chosen. Default
+            // "Cancel"; CRT_KATE_CLOSEPROBE_CHOICE picks "Save"/"Don't Save".
+            QTimer::singleShot(700, &app, [&shell, choiceArg]() {
+                auto* modal = shell.findChild<QuitConfirmModal*>();
+                if (!modal)
+                    return;   // no prompt: the funnel let the close straight through
+                const QString want = QString::fromUtf8(
+                    choiceArg.isEmpty() ? "Cancel" : choiceArg.constData());
+                for (QPushButton* b : modal->findChildren<QPushButton*>())
+                    if (b->text() == want) {
+                        b->click();
+                        return;
+                    }
+            });
+            // Trigger the exit by either route: the window close (onClosing ->
+            // confirmClose) or the File > Exit action. Both must land in the
+            // SAME funnel - CRT_KATE_CLOSEPROBE_VIA=exit picks the menu path.
+            if (qgetenv("CRT_KATE_CLOSEPROBE_VIA") == "exit") {
+                auto* mb = shell.findChild<MenuBar*>();
+                QAction* exitAction =
+                    mb ? mb->findChild<QAction*>(QStringLiteral("actionFileExit")) : nullptr;
+                if (exitAction)
+                    exitAction->trigger();
+            } else if (auto* win = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0))) {
                 win->close();   // -> onClosing -> confirmClose() -> funnel
+            }
             QTimer::singleShot(800, &app, [closeOut]() {
                 QFile f(QString::fromUtf8(closeOut));
                 if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {

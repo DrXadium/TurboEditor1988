@@ -82,6 +82,10 @@ private:
     };
 
     void layoutChildren();
+    // Close the modal reporting `role`. accept()/reject() are the two standard
+    // roles; addButton() routes any OTHER role here so a multi-choice dialog
+    // (QuitConfirmModal's Save / Don't Save / Cancel) can tell its plates apart.
+    void finish(int role);
 
     QString m_title;
     QWidget* m_body = nullptr;
