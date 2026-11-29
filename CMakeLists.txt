@@ -413,6 +413,11 @@ add_executable(tst_session tests/tst_session.cpp)
 target_link_libraries(tst_session PRIVATE crt-session Qt6::Test)
 add_test(NAME tst_session COMMAND tst_session)
 
+# 2026-11-29 untitled persistence: ctest -R tst_collectentries
+add_executable(tst_collectentries tests/tst_collectentries.cpp)
+target_link_libraries(tst_collectentries PRIVATE crt-session Qt6::Test)
+add_test(NAME tst_collectentries COMMAND tst_collectentries)
+
 # Task 8 test: ctest -R tst_autosave
 add_executable(tst_autosave tests/tst_autosave.cpp)
 target_link_libraries(tst_autosave PRIVATE crt-autosave crt-session Qt6::Test)

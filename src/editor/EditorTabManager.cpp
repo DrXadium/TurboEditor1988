@@ -1065,6 +1065,14 @@ QPoint EditorTabManager::viewCursorPosition(int index) const
     return { c.column(), c.line() };
 }
 
+QString EditorTabManager::viewText(int index) const
+{
+    if (index < 0 || index >= m_docs.size())
+        return {};
+    KTextEditor::Document* doc = m_docs.at(index);
+    return doc ? doc->text() : QString();
+}
+
 void EditorTabManager::setZoom(int delta)
 {
     if (delta == 0) {

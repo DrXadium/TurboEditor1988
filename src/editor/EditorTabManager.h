@@ -101,6 +101,10 @@ public:
     int viewCount() const { return m_views.size(); }
     QUrl viewFileUrl(int index) const;
     QPoint viewCursorPosition(int index) const;
+    // Raw text of a tab (2026-11-29, untitled persistence): an empty-url tab's
+    // content is carried into the session as bufferText. Empty for an index out
+    // of range.
+    QString viewText(int index) const;
 
     // Every open document, in tab order. Find and Replace's "All documents"
     // scope walks these; the list is not copied for a single-document search.

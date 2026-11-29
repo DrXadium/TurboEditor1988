@@ -65,6 +65,7 @@
 #include "src/autosave/AutosaveService.h"
 #include "src/launch/LaunchArgs.h"
 #include "src/launch/SingleInstance.h"
+#include "src/session/SessionCollect.h"
 #include <ktexteditor/view.h>
 #include <ktexteditor/document.h>
 #include <sonnet/speller.h>
@@ -656,16 +657,14 @@ int main(int argc, char** argv)
     SessionManager sessions;
     // Collects the current tab set for persistence - shared by the quit
     // snapshot AND the Session > Save menu so both record identical state.
-    auto collectSessionEntries = [&tabs]() {
-        QVector<SessionManager::Entry> entries;
-        for (int i = 0; i < tabs.viewCount(); ++i) {
-            const QUrl url = tabs.viewFileUrl(i);
-            if (url.isEmpty())
-                continue;
-            const QPoint p = tabs.viewCursorPosition(i);
-            entries.append({ url, p.y(), p.x(), tabs.activeIndex() });
-        }
-        return entries;
+    // Delegates to the tested pure function so the production path and
+    // tst_collectentries share one implementation (incl. untitled buffers).
+    auto collectEntries = [&tabs]() {
+        return collectSessionEntries(
+            tabs.viewCount(), tabs.activeIndex(),
+            [&tabs](int i) { return tabs.viewFileUrl(i); },
+            [&tabs](int i) { return tabs.viewText(i); },
+            [&tabs](int i) { return tabs.viewCursorPosition(i); });
     };
     // NOTE: the entry set is now pushed to SessionManager via
     // sessions.setEntryProvider(collectSessionEntries) (see the "Session LIVE
@@ -831,7 +830,7 @@ int main(int argc, char** argv)
     // same frozen set every cadence. With a provider, saveSession and the quit
     // saver both collect the live tab set at write time -- ordering no longer
     // matters and an empty tab set persists correctly.
-    sessions.setEntryProvider(collectSessionEntries);
+    sessions.setEntryProvider(collectEntries);
 
     // Task 12: apply the editor font size (Turbo Vision default 16px,
     // user-changeable via Settings > Editor/Appearance) to every view, now and
@@ -1194,7 +1193,7 @@ int main(int argc, char** argv)
 
         // Session -> SessionManager (reuses collectSessionEntries/restoreEntries)
         on(act("actionSessionSave"),
-           [&shell, &sessions, &collectSessionEntries] {
+           [&shell, &sessions, &collectEntries] {
                bool ok = false;
                const QString name = QInputDialog::getText(
                    &shell, QObject::tr("Save Session"),
@@ -1202,7 +1201,7 @@ int main(int argc, char** argv)
                    sessions.lastSession(), &ok);
                if (!ok || name.trimmed().isEmpty())
                    return;
-               const auto entries = collectSessionEntries();
+               const auto entries = collectEntries();
                if (!entries.isEmpty())
                    sessions.setEntries(entries);
                sessions.saveSession(name);
