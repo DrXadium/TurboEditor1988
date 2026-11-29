@@ -375,6 +375,8 @@ target_link_libraries(crt-autosave PUBLIC Qt6::Core)
 add_library(crt-launch STATIC
   src/launch/LaunchArgs.cpp
   src/launch/LaunchArgs.h
+  src/launch/SingleInstance.cpp
+  src/launch/SingleInstance.h
 )
 target_include_directories(crt-launch PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(crt-launch PUBLIC Qt6::Core Qt6::Network)
@@ -393,6 +395,11 @@ add_test(NAME tst_openoractivate COMMAND tst_openoractivate)
 add_executable(tst_tabtitles tests/tst_tabtitles.cpp)
 target_link_libraries(tst_tabtitles PRIVATE crt-editor Qt6::Test Qt6::Widgets KF6::TextEditor)
 add_test(NAME tst_tabtitles COMMAND tst_tabtitles)
+
+# ctest -R tst_singleinstance
+add_executable(tst_singleinstance tests/tst_singleinstance.cpp)
+target_link_libraries(tst_singleinstance PRIVATE crt-launch Qt6::Test Qt6::Network)
+add_test(NAME tst_singleinstance COMMAND tst_singleinstance)
 
 # Task 6 test: ctest -R tst_settings
 # Links crt-shell too: the stepper-parity test loads :/borland.qss (owned by
