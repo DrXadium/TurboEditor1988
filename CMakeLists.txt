@@ -106,6 +106,8 @@ add_library(crt-shell STATIC
   src/shell/TvPlate.cpp
   src/shell/TvPlate.h
   src/shell/AboutModal.cpp
+  src/shell/QuitConfirmModal.cpp
+  src/shell/QuitConfirmModal.h
   src/shell/ColorPickerPanel.cpp
   src/shell/ColorPickerPanel.h
   src/shell/ColorPickerModal.cpp
@@ -417,6 +419,11 @@ add_test(NAME tst_session COMMAND tst_session)
 add_executable(tst_collectentries tests/tst_collectentries.cpp)
 target_link_libraries(tst_collectentries PRIVATE crt-session Qt6::Test)
 add_test(NAME tst_collectentries COMMAND tst_collectentries)
+
+# 2026-11-29 close/exit confirmation: ctest -R tst_quitconfirm
+add_executable(tst_quitconfirm tests/tst_quitconfirm.cpp)
+target_link_libraries(tst_quitconfirm PRIVATE crt-shell Qt6::Test Qt6::Widgets)
+add_test(NAME tst_quitconfirm COMMAND tst_quitconfirm)
 
 # Task 8 test: ctest -R tst_autosave
 add_executable(tst_autosave tests/tst_autosave.cpp)

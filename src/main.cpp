@@ -51,6 +51,7 @@
 #include "src/settings/CrtSettings.h"
 #include "src/settings/SettingsDialog.h"
 #include "src/shell/AboutModal.h"
+#include "src/shell/QuitConfirmModal.h"
 #include "src/update/UpdateChecker.h"
 #include "src/update/UpdateRunner.h"
 #include "src/shell/ColorPickerModal.h"
@@ -1041,9 +1042,66 @@ int main(int argc, char** argv)
                              updateWindowTitle();
                          });
 
-        // File > Exit: quit through the normal path so aboutToQuit persists the
-        // session and the CRT settings before the process ends.
-        on(act("actionFileExit"), [] { QCoreApplication::quit(); });
+        // Close/exit confirmation (2026-11-29, Xadium): every exit path funnels
+        // through requestQuit(). If any tab is modified it prompts Save / Don't
+        // Save / Cancel; only Save/Discard proceed to an actual quit. Cancel
+        // aborts. The quit-save itself is handled by SessionManager's aboutToQuit
+        // handler (fires inside QCoreApplication::quit()), but requestQuit also
+        // persists explicitly before quitting so a window-close exit cannot skip
+        // it (Defect B).
+        auto requestQuit = [&shell, &tabs, &sessions]() -> bool {
+            // Gather modified state across every tab.
+            QList<bool> modified;
+            for (KTextEditor::Document* d : tabs.documents())
+                modified.append(d && d->isModified());
+
+            if (!QuitConfirmModal::anyModified(modified)) {
+                // Nothing unsaved: quit straight through the normal path.
+                QCoreApplication::quit();
+                return true;
+            }
+
+            QuitConfirmModal modal(&shell);
+            const int role = TvModal::exec(&shell, &modal);
+            switch (QuitConfirmModal::choiceForRole(role)) {
+            case QuitConfirmModal::Save: {
+                // Save every modified document. Named files save in place;
+                // untitled buffers go through Save-As (each one) so nothing is
+                // written without Xadium choosing where.
+                const auto docs = tabs.documents();
+                for (int i = 0; i < docs.size(); ++i) {
+                    KTextEditor::Document* d = docs.at(i);
+                    if (!d || !d->isModified())
+                        continue;
+                    if (d->url().isEmpty()) {
+                        // Untitled: Save-As. Activate its tab so saveActiveAs
+                        // targets the right document.
+                        tabs.setActiveIndex(i);
+                        if (!tabs.saveActiveAs())
+                            return false;   // user cancelled Save-As -> stay open
+                    } else {
+                        tabs.setActiveIndex(i);
+                        tabs.saveActive();
+                    }
+                }
+                break;
+            }
+            case QuitConfirmModal::Discard:
+                break;   // drop the edits, proceed to quit
+            case QuitConfirmModal::Cancel:
+            default:
+                return false;   // abort: do not close anything
+            }
+
+            // Persist the session + settings explicitly before teardown, then
+            // quit through the normal path (aboutToQuit is the safety net).
+            if (!sessions.lastSession().isEmpty())
+                sessions.saveSession(sessions.lastSession());
+            QCoreApplication::quit();
+            return true;
+        };
+
+        on(act("actionFileExit"), [requestQuit] { requestQuit(); });
 
         // Edit: undo / redo. They are enabled from the manager's history signal
         // so a fresh buffer offers them greyed out.
