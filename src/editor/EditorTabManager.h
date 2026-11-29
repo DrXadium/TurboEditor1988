@@ -63,21 +63,27 @@ public:
     void setActivePane(int pane);                // emits activeViewChanged
 
     void newDocument();
+    // Opens `url`, or ACTIVATES the tab already showing it - never both. The
+    // check is here, at the one place every route goes through, because the
+    // per-call-site arrangement let File > Open and Recent Files open a second
+    // Document on one path (2026-11-29).
     void openFile(const QUrl& url);
     // Default-app file opening (2026-11-27): a file may arrive by several routes
     // (session restore, File > Open, a command-line argument, a hand-off from a
     // second launch) and must always land in ONE tab. indexOfFile() finds the tab
     // showing that file, comparing CANONICAL paths so a symlink, "./" spelling or
     // file:// URI is recognised as the same file; an untitled document (empty
-    // URL) never matches. openOrActivate() switches to that tab when the file is
-    // already open, otherwise opens it, and refuses anything that is not an
-    // existing regular file (returns false, creates no tab).
+    // URL) never matches. openOrActivate() adds the argument gate to openFile():
+    // anything that is not an existing regular file is refused (returns false,
+    // creates no tab), and the open-or-activate decision is openFile()'s.
     int indexOfFile(const QUrl& url) const;
     bool openOrActivate(const QUrl& url);
 
     // File > Open as Split: add `url` as a tab WITHOUT activating it in pane 0,
     // then show it in the right pane. Plain openFile() activates the new tab,
     // so the open-then-split order used to mirror one file into both panes.
+    // A file that already has a tab is shown in the right pane instead - one
+    // file, one tab, through this door too.
     void openFileAsSplit(const QUrl& url);
     // Automatic .bak backup (user request 2026-11-27): when ON, opening a local
     // file also writes a sibling `<name>.bak` beside it. Wired from

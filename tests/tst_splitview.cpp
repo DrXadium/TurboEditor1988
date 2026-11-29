@@ -226,6 +226,35 @@ private slots:
                      "the picked file's contents must load into the right pane");
     }
 
+    // One file, one tab - this door too (Xadium 2026-11-29). Picking a file
+    // that is ALREADY open must show that document in the right pane instead
+    // of growing a second tab for the same path.
+    void openFileAsSplit_reuses_an_already_open_tab() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString path = tmp.filePath(QStringLiteral("open_split.txt"));
+        {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("alpha\nbeta\n");
+        }
+
+        EditorTabManager tabs;
+        tabs.newDocument();                       // A - the doc being edited
+        const int aIdx = tabs.activeIndex();
+        tabs.openFile(QUrl::fromLocalFile(path)); // the file is already a tab
+        const int before = tabs.tabCount();
+        KTextEditor::Document* fileDoc = tabs.activeDocument();
+        tabs.setActiveIndex(aIdx);                // back on A, as a user would be
+
+        tabs.openFileAsSplit(QUrl::fromLocalFile(path));
+
+        QCOMPARE(tabs.tabCount(), before);         // no twin tab
+        QVERIFY2(tabs.splitOpen(), "the split must open on the shared document");
+        QCOMPARE(tabs.documentForPane(1), fileDoc);
+        QCOMPARE(tabs.documentForPane(0), tabs.documents().at(aIdx));
+    }
+
     void a_second_split_request_does_not_create_a_third_pane_or_view() {
         EditorTabManager tabs;
         tabs.openSplitWithActiveDocument();

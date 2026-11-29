@@ -62,6 +62,69 @@ private slots:
         QCOMPARE(m.activeIndex(), opened);
     }
 
+    // Xadium 2026-11-29: "i'm able to just open the same file twice". The two
+    // user-facing doors (File > Open and Recent Files) call openFile()
+    // directly, which used to append unconditionally. openFile() is the choke
+    // point now: the check lives there, so no door can miss it.
+    void openFile_twice_leaves_one_tab_and_activates_it()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString a = writeFile(dir, QStringLiteral("a.txt"), QStringLiteral("a\n"));
+        const QString b = writeFile(dir, QStringLiteral("b.txt"), QStringLiteral("b\n"));
+
+        EditorTabManager m;
+        const int baseline = m.viewCount();
+        m.openFile(QUrl::fromLocalFile(a));
+        m.openFile(QUrl::fromLocalFile(b));
+        QCOMPARE(m.viewCount(), baseline + 2);
+
+        m.openFile(QUrl::fromLocalFile(a));      // the second open of file A
+        QCOMPARE(m.viewCount(), baseline + 2);
+        QCOMPARE(m.activeIndex(), baseline);     // switched to the tab it already had
+        QCOMPARE(m.activeDocument()->url().toLocalFile(), a);
+    }
+
+    // One file, one buffer: a symlink names the same file, so its tab is
+    // activated rather than a second Document being created on one path.
+    void openFile_collapses_a_symlink_of_an_open_file()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = writeFile(dir, QStringLiteral("a.txt"), QStringLiteral("a\n"));
+        const QString link = dir.path() + QStringLiteral("/alias.txt");
+        QVERIFY(QFile::link(path, link));
+
+        EditorTabManager m;
+        const int baseline = m.viewCount();
+        m.openFile(QUrl::fromLocalFile(path));
+        m.openFile(QUrl::fromLocalFile(link));
+
+        QCOMPARE(m.viewCount(), baseline + 1);
+        QCOMPARE(m.activeDocument()->url().toLocalFile(), path);
+    }
+
+    // Activating is not reloading: an already-open file with unsaved edits must
+    // come back to the front with the edits intact, not re-read from disk.
+    void openFile_on_a_modified_file_keeps_the_edits()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = writeFile(dir, QStringLiteral("a.txt"), QStringLiteral("on disk\n"));
+
+        EditorTabManager m;
+        m.openFile(QUrl::fromLocalFile(path));
+        KTextEditor::Document* open = m.activeDocument();
+        QVERIFY(open);
+        open->setText(QStringLiteral("edited in the buffer"));
+
+        m.openFile(QUrl::fromLocalFile(path));
+
+        QCOMPARE(m.activeDocument(), open);
+        QVERIFY2(m.activeDocument()->isModified(), "re-open must not reload the file");
+        QCOMPARE(m.activeDocument()->text(), QStringLiteral("edited in the buffer"));
+    }
+
     // The same file reached by another spelling is still the same file: a URI, a
     // path with ./ in it, or a symlink must all find the open tab.
     void same_file_by_three_spellings_matches()

@@ -884,6 +884,19 @@ KTextEditor::Document* EditorTabManager::addTabForUrl(const QUrl& url, bool acti
 
 void EditorTabManager::openFile(const QUrl& url)
 {
+    // One file, one tab (Xadium 2026-11-29: "i'm able to just open the same
+    // file twice"). Every door lands here - File > Open, Recent Files, session
+    // restore, a command-line argument, a hand-off from a second launch - so
+    // the check lives here rather than at each call site, which is how the
+    // two user-facing doors came to skip it. Two Documents on one path are two
+    // buffers that silently overwrite each other. indexOfFile() compares
+    // canonical paths, so a symlink or a "./" spelling of an open file finds
+    // the tab it already has.
+    const int existing = indexOfFile(url);
+    if (existing >= 0) {
+        setActiveIndex(existing);
+        return;
+    }
     addTabForUrl(url, /*activate=*/true);
 }
 
@@ -920,11 +933,8 @@ bool EditorTabManager::openOrActivate(const QUrl& url)
     if (!url.isLocalFile() || !QFileInfo(url.toLocalFile()).isFile())
         return false;
 
-    const int existing = indexOfFile(url);
-    if (existing >= 0) {
-        setActiveIndex(existing);
-        return true;
-    }
+    // Activation of an already-open file is openFile()'s job now (one choke
+    // point, see above); this entry only adds the "is it a real file" gate.
     openFile(QUrl::fromLocalFile(QFileInfo(url.toLocalFile()).absoluteFilePath()));
     return true;
 }
@@ -936,6 +946,15 @@ bool EditorTabManager::openOrActivate(const QUrl& url)
 // into both panes.
 void EditorTabManager::openFileAsSplit(const QUrl& url)
 {
+    // Same rule through this door: a file that already has a tab is shown in
+    // the right pane, not added twice. openSplitWithDocument() leaves pane 0
+    // on the document being edited, so the photo-finish bug of round 8 (the
+    // split mirroring into both panes) cannot come back through this path.
+    const int existing = indexOfFile(url);
+    if (existing >= 0) {
+        openSplitWithDocument(m_docs.at(existing));
+        return;
+    }
     KTextEditor::Document* doc = addTabForUrl(url, /*activate=*/false);
     if (!doc)
         return;
