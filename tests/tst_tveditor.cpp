@@ -100,6 +100,11 @@ private slots:
     // a document that has no file, the tab names itself from the first TEN
     // characters of what was typed - and keeps doing so until a real filename
     // exists, at which point the filename wins.
+    //
+    // 2026-11-27: every one of those typed states is UNSAVED, so each expected
+    // title now carries the unsaved marker ("*"). This test still proves the
+    // naming rule; the marker is asserted on top of it, and it disappears when
+    // saveAs() gives the document a file (see the last assertion).
     void untitled_tab_names_itself_from_the_typed_text()
     {
         EditorTabManager m;          // the constructor creates one document
@@ -116,24 +121,24 @@ private slots:
         // Typing gives the tab a name: exactly the first ten characters.
         doc->setText(QStringLiteral("hello world and more"));
         QVERIFY2(!spy.isEmpty(), "typing did not refresh the tab titles");
-        QCOMPARE(title(), QStringLiteral("hello worl"));
+        QCOMPARE(title(), QStringLiteral("hello worl*"));
 
         // The name follows the buffer while it is still untitled.
         doc->setText(QStringLiteral("goodbye"));
-        QCOMPARE(title(), QStringLiteral("goodbye"));
+        QCOMPARE(title(), QStringLiteral("goodbye*"));
 
         // A short first line is the whole name - the name never runs past the
         // line break into the next line's text.
         doc->setText(QStringLiteral("short\nsecond line"));
-        QCOMPARE(title(), QStringLiteral("short"));
+        QCOMPARE(title(), QStringLiteral("short*"));
 
         // Leading whitespace is not part of the name.
         doc->setText(QStringLiteral("   indented"));
-        QCOMPARE(title(), QStringLiteral("indented"));
+        QCOMPARE(title(), QStringLiteral("indented*"));
 
         // An empty buffer is untitled again.
         doc->setText(QString());
-        QCOMPARE(title(), QStringLiteral("untitled"));
+        QCOMPARE(title(), QStringLiteral("untitled*"));
 
         // Saving gives it a real filename, which then wins.
         QTemporaryDir dir;

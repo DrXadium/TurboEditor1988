@@ -1267,6 +1267,13 @@ void EditorTabManager::watchHistory(KTextEditor::Document* doc)
     // ten typed characters until some unrelated event re-emitted the titles.
     connect(doc, &KTextEditor::Document::documentUrlChanged, this,
             [this](KTextEditor::Document*) { syncTabs(); });
+    // Unsaved marker (2026-11-27, user request): the tab title carries an
+    // asterisk while the document has unsaved changes. textChanged cannot carry
+    // this - it only re-syncs while the URL is empty, so a SAVED file's tab never
+    // refreshed on modification. modifiedChanged fires on the first edit after a
+    // save and again when the save lands, which is exactly the title's lifetime.
+    connect(doc, &KTextEditor::Document::modifiedChanged, this,
+            [this](KTextEditor::Document*) { syncTabs(); });
 }
 
 void EditorTabManager::pushHistory(KTextEditor::Document* doc)
@@ -2329,6 +2336,12 @@ void EditorTabManager::syncTabs()
         }
         if (t.isEmpty())
             t = QStringLiteral("untitled");
+        // Unsaved marker: the strip's only room to say "this tab has edits that
+        // are not on disk" (user request 2026-11-27). Applies to untitled
+        // documents too - a typed buffer that was never saved must not look
+        // saved.
+        if (d->isModified())
+            t += QLatin1Char('*');
         titles << t;
     }
     emit tabsChanged(titles, m_active);
