@@ -64,6 +64,17 @@ public:
 
     void newDocument();
     void openFile(const QUrl& url);
+    // Default-app file opening (2026-11-27): a file may arrive by several routes
+    // (session restore, File > Open, a command-line argument, a hand-off from a
+    // second launch) and must always land in ONE tab. indexOfFile() finds the tab
+    // showing that file, comparing CANONICAL paths so a symlink, "./" spelling or
+    // file:// URI is recognised as the same file; an untitled document (empty
+    // URL) never matches. openOrActivate() switches to that tab when the file is
+    // already open, otherwise opens it, and refuses anything that is not an
+    // existing regular file (returns false, creates no tab).
+    int indexOfFile(const QUrl& url) const;
+    bool openOrActivate(const QUrl& url);
+
     // File > Open as Split: add `url` as a tab WITHOUT activating it in pane 0,
     // then show it in the right pane. Plain openFile() activates the new tab,
     // so the open-then-split order used to mirror one file into both panes.

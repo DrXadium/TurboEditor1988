@@ -887,6 +887,48 @@ void EditorTabManager::openFile(const QUrl& url)
     addTabForUrl(url, /*activate=*/true);
 }
 
+namespace {
+
+// Identity for "same file": canonical, so ./ and symlinks collapse; the absolute
+// path is the fallback when the file does not exist (canonical is empty then).
+QString fileIdentity(const QUrl& url)
+{
+    if (!url.isLocalFile())
+        return QString();
+    const QFileInfo info(url.toLocalFile());
+    const QString canonical = info.canonicalFilePath();
+    return canonical.isEmpty() ? info.absoluteFilePath() : canonical;
+}
+
+}   // namespace
+
+int EditorTabManager::indexOfFile(const QUrl& url) const
+{
+    const QString wanted = fileIdentity(url);
+    if (wanted.isEmpty())
+        return -1;                       // untitled document, or not a local file
+    for (int i = 0; i < m_docs.size(); ++i)
+        if (fileIdentity(m_docs.at(i)->url()) == wanted)
+            return i;
+    return -1;
+}
+
+bool EditorTabManager::openOrActivate(const QUrl& url)
+{
+    // A directory or a path that is gone has no buffer to show: the caller
+    // reports it instead, so a bad argument cannot open an empty tab.
+    if (!url.isLocalFile() || !QFileInfo(url.toLocalFile()).isFile())
+        return false;
+
+    const int existing = indexOfFile(url);
+    if (existing >= 0) {
+        setActiveIndex(existing);
+        return true;
+    }
+    openFile(QUrl::fromLocalFile(QFileInfo(url.toLocalFile()).absoluteFilePath()));
+    return true;
+}
+
 // File > Open as Split Document (round 8 live fix): the picked file becomes a
 // tab and shows in the right pane, while pane 0 stays on the document the user
 // was editing. The production order is open-then-split, and plain openFile()

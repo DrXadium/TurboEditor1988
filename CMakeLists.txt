@@ -384,6 +384,11 @@ add_executable(tst_launchargs tests/tst_launchargs.cpp)
 target_link_libraries(tst_launchargs PRIVATE crt-launch Qt6::Test)
 add_test(NAME tst_launchargs COMMAND tst_launchargs)
 
+# ctest -R tst_openoractivate
+add_executable(tst_openoractivate tests/tst_openoractivate.cpp)
+target_link_libraries(tst_openoractivate PRIVATE crt-editor Qt6::Test Qt6::Widgets KF6::TextEditor)
+add_test(NAME tst_openoractivate COMMAND tst_openoractivate)
+
 # Task 6 test: ctest -R tst_settings
 # Links crt-shell too: the stepper-parity test loads :/borland.qss (owned by
 # crt-shell's resources) to replicate the app's 16px font environment.
