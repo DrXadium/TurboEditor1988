@@ -32,6 +32,14 @@ public:
     void setSessionsDir(const QString& dir);
     QString sessionsDir() const;
 
+    // Session ownership (2026-11-29): only the socket-owning instance writes the
+    // store. A stray window that failed to listen() sets this false and becomes
+    // read-only - takeSnapshot/saveSession no-op - so it can never clobber the
+    // primary's real tab set (the fold_demo regression). Defaults to TRUE so an
+    // ordinary single-instance run writes as before.
+    void setSessionOwner(bool owner);
+    bool isSessionOwner() const;
+
     void setEntries(const QVector<Entry>& entries);
     QVector<Entry> entries() const;
 
@@ -61,6 +69,7 @@ private:
     void pruneAutoSnapshots();
 
     QString m_dir;
+    bool m_sessionOwner = true;
     QVector<Entry> m_entries;
     EntryProvider m_entryProvider;
 };

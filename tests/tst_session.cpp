@@ -306,6 +306,49 @@ private slots:
         QVERIFY2(entries[0].bufferText.isEmpty(),
                  "a session with no bufferText key must restore bufferText empty");
     }
+
+    // Session ownership (2026-11-29): only the socket-owning instance may write
+    // the store. A non-owner (a stray window that failed to listen) must leave
+    // the store untouched - takeSnapshot and saveSession both no-op - so it can
+    // never clobber the primary's real tab set.
+    void non_owner_writes_nothing() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        SessionManager m;
+        m.setSessionsDir(dir.path());
+        m.setSessionOwner(false);          // this instance does NOT own the store
+        m.setEntries({ { QUrl::fromLocalFile("/tmp/x.txt"), 1, 1, 0 } });
+
+        // takeSnapshot returns empty (no write) and creates no file.
+        const QString snap = m.takeSnapshot(QDateTime(QDate(2026,1,1), QTime(1,0,0)));
+        QVERIFY2(snap.isEmpty(), "a non-owner must not write a snapshot");
+        QVERIFY2(!QFile::exists(dir.filePath("auto-20260101-010000.json")),
+                 "a non-owner must not create a snapshot file");
+
+        // saveSession is a no-op: last-session pointer stays absent.
+        m.saveSession("named");
+        QVERIFY2(!QFile::exists(dir.filePath("named.json")),
+                 "a non-owner must not write a named session");
+        QVERIFY2(m.lastSession().isEmpty(),
+                 "a non-owner must not move the last-session pointer");
+    }
+
+    // The owner (default) writes normally - the gate must not break the primary.
+    void owner_writes_normally() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        SessionManager m;
+        m.setSessionsDir(dir.path());
+        m.setSessionOwner(true);
+        m.setEntries({ { QUrl::fromLocalFile("/tmp/x.txt"), 1, 1, 0 } });
+
+        const QString snap = m.takeSnapshot(QDateTime(QDate(2026,1,1), QTime(1,0,0)));
+        QVERIFY2(!snap.isEmpty(), "the owner must write a snapshot");
+        QVERIFY(QFile::exists(dir.filePath("auto-20260101-010000.json")));
+        m.saveSession("named");
+        QVERIFY(QFile::exists(dir.filePath("named.json")));
+        QCOMPARE(m.lastSession(), QStringLiteral("named"));
+    }
 };
 
 int main(int argc, char** argv)

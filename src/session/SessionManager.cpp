@@ -44,6 +44,9 @@ SessionManager::SessionManager(QObject* parent)
 void SessionManager::setSessionsDir(const QString& dir) { m_dir = dir; }
 QString SessionManager::sessionsDir() const { return m_dir; }
 
+void SessionManager::setSessionOwner(bool owner) { m_sessionOwner = owner; }
+bool SessionManager::isSessionOwner() const { return m_sessionOwner; }
+
 void SessionManager::setEntries(const QVector<Entry>& entries) { m_entries = entries; }
 QVector<SessionManager::Entry> SessionManager::entries() const { return m_entries; }
 
@@ -72,6 +75,8 @@ void SessionManager::setLastSession(const QString& name)
 
 QString SessionManager::takeSnapshot(const QDateTime& when)
 {
+    if (!m_sessionOwner)
+        return {};   // read-only instance: never write the store
     const QDateTime at = when.isValid() ? when : QDateTime::currentDateTime();
     const QString name = QStringLiteral("auto-%1-%2")
                              .arg(at.date().toString(QStringLiteral("yyyyMMdd")),
@@ -104,6 +109,8 @@ QString SessionManager::lastSession() const
 
 void SessionManager::saveSession(const QString& name)
 {
+    if (!m_sessionOwner)
+        return;      // read-only instance: never write the store
     QDir().mkpath(m_dir);
     QJsonArray arr;
     // Collect the LIVE tab set at write time (bug 2026-11-28). Before this,

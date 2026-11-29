@@ -102,9 +102,14 @@ int main(int argc, char** argv)
         ::_exit(0);
     }
     // Nothing was listening (or there was nothing to hand over): become the
-    // instance that receives. A false return only means the socket could not be
-    // created - the editor still works, it just cannot accept hand-offs.
-    instance.listen();
+    // instance that receives. listen() returns true only when THIS process now
+    // owns the socket - i.e. it is the primary. A false return means another
+    // instance already owns it (a stray window) or the socket could not be
+    // created; in either case this process is NOT the session owner and must
+    // never write the store (Defect C: a stray window's autosave clobbering the
+    // primary's real tab set). The editor still works either way - a non-owner
+    // is a read-only viewer of the restored set.
+    const bool isSessionOwner = instance.listen();
 
     // A hand-off can arrive while the QML scene is still loading (engine.load
     // runs nested event loops). Dropping it would lose a double-click, so
@@ -656,6 +661,10 @@ int main(int argc, char** argv)
     // Named sessions (Task 7): snapshot open files + cursor on quit, restore
     // the last session at startup (no-op on a fresh install: nothing saved yet).
     SessionManager sessions;
+    // Ownership gate (Defect C): a stray instance (listen() failed because a
+    // primary already owns the socket) is read-only and must never write the
+    // store. The primary (or a lone instance) writes as before.
+    sessions.setSessionOwner(isSessionOwner);
     // Collects the current tab set for persistence - shared by the quit
     // snapshot AND the Session > Save menu so both record identical state.
     // Delegates to the tested pure function so the production path and
