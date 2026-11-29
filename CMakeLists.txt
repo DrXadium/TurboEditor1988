@@ -580,7 +580,7 @@ add_executable(turbo-kate src/main.cpp
 # UpdateRunner/Checksum come from crt-shell (AboutModal depends on them);
 # only the checker + version-compare are app-level here.
 target_link_libraries(turbo-kate PRIVATE
-  crt-bridge crt-editor crt-settings crt-session crt-autosave Qt6::Gui Qt6::Widgets Qt6::Qml Qt6::Quick Qt6::OpenGL Qt6::ShaderTools Qt6::Network
+  crt-bridge crt-editor crt-settings crt-session crt-autosave crt-launch Qt6::Gui Qt6::Widgets Qt6::Qml Qt6::Quick Qt6::OpenGL Qt6::ShaderTools Qt6::Network
 )
 # The swap helper ships inside the binary as a qrc resource; UpdateRunner
 # extracts it to a temp dir at update time (it cannot live inside the AppImage

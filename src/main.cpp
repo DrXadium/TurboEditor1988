@@ -63,10 +63,13 @@
 #include <QPushButton>
 #include "src/session/SessionManager.h"
 #include "src/autosave/AutosaveService.h"
+#include "src/launch/LaunchArgs.h"
+#include "src/launch/SingleInstance.h"
 #include <ktexteditor/view.h>
 #include <ktexteditor/document.h>
 #include <sonnet/speller.h>
 #include <cstdio>
+#include <unistd.h>          // _exit(): the hand-off must skip aboutToQuit
 
 int main(int argc, char** argv)
 {
@@ -80,6 +83,26 @@ int main(int argc, char** argv)
     // Window/taskbar icon: the same 256x256 PNG the .desktop file installs,
     // embedded by CMake so a raw ./build/turbo-kate run wears it too.
     app.setWindowIcon(QIcon(QStringLiteral(":/packaging/turbo-kate.png")));
+
+    // Default-app file opening (2026-11-27): a file manager hands the file over on
+    // the command line. Parsed BEFORE any UI is built, because a launch that only
+    // delivers files to the instance already running must not pay for a second
+    // shell - and must never touch the session on its way out.
+    const QStringList launchTokens = LaunchArgs::fileTokens(app.arguments().mid(1));
+    SingleInstance instance;
+    if (!launchTokens.isEmpty()
+        && instance.sendToRunningInstance(QDir::currentPath(), launchTokens)) {
+        // The running instance took the files. Exit WITHOUT a session save:
+        // aboutToQuit would write this process's empty tab set over the real
+        // session, so the next launch would restore nothing. _exit() skips
+        // destructors and every quit handler deliberately.
+        ::fflush(nullptr);
+        ::_exit(0);
+    }
+    // Nothing was listening (or there was nothing to hand over): become the
+    // instance that receives. A false return only means the socket could not be
+    // created - the editor still works, it just cannot accept hand-offs.
+    instance.listen();
 
     // The Borland chrome, rendered offscreen (never mapped to a real window).
     ShellWindow shell;
@@ -655,6 +678,35 @@ int main(int argc, char** argv)
     };
     if (!sessions.lastSession().isEmpty() && sessions.restoreSession(sessions.lastSession()))
         restoreEntries(sessions.entries());
+
+    // Default-app file opening (2026-11-27, user: "so it can become a default
+    // app"). One entry point for a requested file, whichever route it took
+    // (command line, or a hand-off from a second launch), because the two routes
+    // must behave identically: session restored first, then each file added to
+    // it - or its tab activated when it is already open. openOrActivate() is the
+    // single place that decides, so a file can never land in two tabs.
+    //
+    // Defined here, before the font-size application below, so a file opened from
+    // the command line gets the user's font like every other view (setFontSize
+    // only touches views that already exist).
+    auto openRequestedFiles = [&tabs, &shell](const QVector<QUrl>& urls) {
+        for (const QUrl& url : urls) {
+            if (!tabs.openOrActivate(url)) {
+                // A path that is gone, or a directory: name it instead of
+                // silently doing nothing - the user double-clicked something.
+                // Native box, like the settings/recovery warnings above: this is
+                // an error the user must read once, not an in-shell interaction.
+                QMessageBox::warning(
+                    &shell, QObject::tr("Cannot open file"),
+                    QObject::tr("%1\n\nIt is not a file that can be opened.")
+                        .arg(url.toLocalFile().isEmpty() ? url.toString()
+                                                         : url.toLocalFile()));
+            }
+        }
+    };
+    // The files this launch was given, applied AFTER the restore above: the
+    // session is context worth keeping, and the requested file is added on top.
+    openRequestedFiles(LaunchArgs::resolveFiles(launchTokens, QDir::currentPath()));
 
     // Dev aid (unset in normal runs): CRT_KATE_BLOCKPROBE=1 parks the caret on the
     // first line that OPENS a block and switches the block highlight on, so a
@@ -1363,6 +1415,21 @@ int main(int argc, char** argv)
     engine.load(QUrl::fromLocalFile(qmlRoot + QStringLiteral("/src/main.qml")));
     if (engine.rootObjects().isEmpty())
         return 1;
+    // A second launch hands its files over the instance socket: open them as tabs
+    // (the SAME rule as the command line, via openRequestedFiles) and bring the
+    // window forward, so double-clicking a file feels like it landed.
+    QObject::connect(&instance, &SingleInstance::openRequested, &app,
+                     [openRequestedFiles, &engine](const QStringList& tokens,
+                                                   const QString& senderCwd) {
+                         openRequestedFiles(LaunchArgs::resolveFiles(tokens, senderCwd));
+                         if (auto* window = qobject_cast<QQuickWindow*>(
+                                 engine.rootObjects().value(0))) {
+                             // Wayland may refuse the focus steal; the tab is open
+                             // and active either way, only the raise is lost.
+                             window->requestActivate();
+                             window->raise();
+                         }
+                     });
     // Apply CRT_KATE_SIZE to the QML window (its onWidth/onHeightChanged
     // handlers push the size down to the bridged shell).
     if (forcedW > 0 && forcedH > 0) {
@@ -2168,6 +2235,25 @@ int main(int argc, char** argv)
                 }
             }
             QCoreApplication::exit(0);
+        });
+    }
+
+    // Dev aid (unset in normal runs): CRT_KATE_OPENFILES_PROBE=<path> writes the
+    // open tab set - "active=<i>" then one file URL per line - and quits through
+    // the normal quit path. Default-app file opening lands in the tab set, and
+    // main.cpp has no unit harness, so a scripted launch reads this to prove which
+    // tabs a launch produced. CRT_KATE_OPENFILES_DELAY=<ms> waits that long first
+    // (a hand-off needs time to arrive). Same family as CRT_KATE_PERSIST_READ.
+    if (const QByteArray probeOut = qgetenv("CRT_KATE_OPENFILES_PROBE"); !probeOut.isEmpty()) {
+        const int delay = qEnvironmentVariableIntValue("CRT_KATE_OPENFILES_DELAY");
+        QTimer::singleShot(delay > 0 ? delay : 1500, &app, [&app, &tabs, probeOut]() {
+            QByteArray s = "active=" + QByteArray::number(tabs.activeIndex()) + "\n";
+            for (int i = 0; i < tabs.viewCount(); ++i)
+                s += tabs.viewFileUrl(i).toString().toUtf8() + "\n";
+            QFile f(QString::fromUtf8(probeOut));
+            if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+                f.write(s);
+            QCoreApplication::quit();
         });
     }
 
