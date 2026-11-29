@@ -14,6 +14,17 @@ Window {
     visible: true
     color: "black"
 
+    // Close/exit confirmation (2026-11-29): closing the window must go through
+    // the same Save / Don't Save / Cancel funnel as File > Exit, and must end
+    // the process (Defect A: instances used to linger after the window closed).
+    // confirmClose() runs the funnel; false means Cancel - reject the close and
+    // keep the window (and process) alive. True lets the close proceed, and
+    // quitOnLastWindowClosed (default true) then exits the app.
+    onClosing: function(close) {
+        if (!bridge.confirmClose())
+            close.accepted = false
+    }
+
     // Bridged ContentBridge frame (ShellWindow rendered offscreen each tick).
     Image {
         id: frame

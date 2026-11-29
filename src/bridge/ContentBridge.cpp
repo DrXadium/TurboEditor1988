@@ -162,6 +162,20 @@ void ContentBridge::resizeShell(int w, int h)
         m_shell->resize(w, h);
 }
 
+void ContentBridge::setCloseHandler(CloseHandler handler)
+{
+    m_closeHandler = std::move(handler);
+}
+
+bool ContentBridge::confirmClose()
+{
+    // No funnel installed (early boot / a dev run): allow the close rather than
+    // trap the window. Otherwise defer to the Save/Don't Save/Cancel decision.
+    if (!m_closeHandler)
+        return true;
+    return m_closeHandler();
+}
+
 void ContentBridge::forwardMouseEvent(int type, int button, int buttons,
                                       int modifiers, double x, double y)
 {

@@ -7,6 +7,8 @@
 #include <QPoint>
 #include <QQuickImageProvider>
 #include <QQuickItem>   // full type required for the sourceItem property's moc meta-type
+#include <functional>
+#include <functional>
 
 class ShellWindow;
 class QWidget;
@@ -39,6 +41,18 @@ public:
     Q_INVOKABLE void update();
     // Keeps the shell sized to the visible QML window (spec: view fits window).
     Q_INVOKABLE void resizeShell(int w, int h);
+
+    // Close/exit confirmation (2026-11-29): the QML Window's onClosing handler
+    // calls this to ask whether the close may proceed. Runs the Save / Don't
+    // Save / Cancel funnel (installed by the composition root via
+    // setCloseHandler) and returns true to allow the close, false to cancel it
+    // (the window stays open). With no handler installed it allows the close, so
+    // a dev/early-boot window is never trapped.
+    Q_INVOKABLE bool confirmClose();
+    // The funnel: returns true when the app may close (clean, or Save/Discard
+    // chosen), false when Cancel was chosen.
+    using CloseHandler = std::function<bool()>;
+    void setCloseHandler(CloseHandler handler);
 
     // Input forwarding (the CRT glass captures mouse/keys and posts them at the
     // offscreen shell, 1:1 coords — see input-forwarding design doc).
@@ -95,6 +109,7 @@ private:
     ShellWindow* m_shell = nullptr;
     QImage m_frame;
     int m_frameSerial = 0;
+    CloseHandler m_closeHandler;
     QQuickItem* m_sourceItem = nullptr;
     QList<QWidget*> m_popups;
     // Double-click synthesis (QML emits only press/release pairs): the last

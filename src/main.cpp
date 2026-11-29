@@ -1112,6 +1112,15 @@ int main(int argc, char** argv)
 
         on(act("actionFileExit"), [requestQuit] { requestQuit(); });
 
+        // Window-X close funnels through the SAME decision (2026-11-29,
+        // Xadium: both window-close and File>Exit prompt). The QML Window's
+        // onClosing calls bridge.confirmClose(); this installs the funnel. It
+        // returns true when the app may close (clean buffer, or Save/Discard
+        // chosen) and false on Cancel - QML then sets close.accepted=false and
+        // the window stays open. requestQuit is copied into the handler so it
+        // outlives this block.
+        bridge.setCloseHandler([requestQuit]() { return requestQuit(); });
+
         // Edit: undo / redo. They are enabled from the manager's history signal
         // so a fresh buffer offers them greyed out.
         // MenuBar owns the shortcut text; the root only needs the context, so
@@ -2372,6 +2381,33 @@ int main(int argc, char** argv)
             if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
                 f.write(s);
             QCoreApplication::quit();
+        });
+    }
+
+    // Dev aid (unset in normal runs): CRT_KATE_CLOSEPROBE=<report.txt> proves
+    // the modified-close path end-to-end (Defect A / Task 6). It marks the
+    // active document modified, closes its own QQuickWindow (which routes to
+    // onClosing -> bridge.confirmClose() -> the funnel), then waits: if the
+    // close funnel is correct the prompt is up and the app is STILL RUNNING
+    // (blocked in TvModal::exec's nested loop) - so the report says "alive".
+    // A clean close would exit first and the report is never written ("gone").
+    // Same family as the other CRT_KATE_* probes; unset in normal runs.
+    if (const QByteArray closeOut = qgetenv("CRT_KATE_CLOSEPROBE"); !closeOut.isEmpty()) {
+        const int delay = qEnvironmentVariableIntValue("CRT_KATE_CLOSEPROBE_DELAY");
+        QTimer::singleShot(delay > 0 ? delay : 1500, &app,
+                           [&app, &tabs, closeOut, &engine]() {
+            if (KTextEditor::Document* d = tabs.activeDocument())
+                d->setText(QStringLiteral("modified for close probe"));
+            if (auto* win = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0)))
+                win->close();   // -> onClosing -> confirmClose() -> funnel
+            QTimer::singleShot(800, &app, [closeOut]() {
+                QFile f(QString::fromUtf8(closeOut));
+                if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                    f.write("alive\n");   // prompt blocked the close
+                    f.close();
+                }
+                QCoreApplication::exit(0);
+            });
         });
     }
 
