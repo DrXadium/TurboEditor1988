@@ -32,6 +32,16 @@ if(Git_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
 endif()
 message(STATUS "TurboEditor1988 version: ${CRT_KATE_VERSION}")
 
+# AppIdentity::version() must return the SAME value in every translation unit
+# that includes AppIdentity.h - the About label the user reads is rendered by
+# AboutModal, which lives in crt-shell, not turbo-kate. Applying the define
+# per-target (as turbo-kate and the version tests did) left crt-shell, crt-
+# session and crt-settings without it, so those TUs fell through to the header's
+# hardcoded fallback and About reported a stale version (reported live
+# 2026-11-29: shipping 0.1.7, About said 0.1.6). One project-wide definition
+# cannot miss a future consumer.
+add_compile_definitions(CRT_KATE_VERSION="${CRT_KATE_VERSION}")
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)

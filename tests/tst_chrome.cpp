@@ -49,6 +49,24 @@ private slots:
         QCOMPARE(AppIdentity::storageDirName(), QStringLiteral("CRT-Kate"));
     }
 
+    // 2026-11-29 (reported live: About said 0.1.6 after shipping 0.1.7).
+    // AboutModal is compiled into crt-shell, and crt-shell was never given
+    // CRT_KATE_VERSION, so version() fell through to the header's hardcoded
+    // fallback instead of the baked tag. The label the user reads MUST be the
+    // same value the updater compares, so assert the build's own version right
+    // here, in the library that actually renders it.
+    void about_version_is_the_baked_build_version_not_the_fallback()
+    {
+        const QString v = AppIdentity::version();
+        QVERIFY2(!v.isEmpty(), "version() is empty");
+        QVERIFY2(v != QStringLiteral("0.1.6"),
+                 qPrintable(QStringLiteral(
+                    "version() returned the hardcoded crt-shell fallback '0.1.6' - "
+                    "CRT_KATE_VERSION is not defined for crt-shell")));
+        QVERIFY2(QRegularExpression(QStringLiteral("^\\d+\\.\\d+\\.\\d+$")).match(v).hasMatch(),
+                 qPrintable(QStringLiteral("not a bare semver: '%1'").arg(v)));
+    }
+
     void windowTitle_is_turboeditor1988() {
         ShellWindow w;
         QCOMPARE(w.windowTitle(), QStringLiteral("TurboEditor1988"));
