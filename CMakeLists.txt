@@ -398,6 +398,11 @@ add_executable(tst_tabtitles tests/tst_tabtitles.cpp)
 target_link_libraries(tst_tabtitles PRIVATE crt-editor Qt6::Test Qt6::Widgets KF6::TextEditor)
 add_test(NAME tst_tabtitles COMMAND tst_tabtitles)
 
+# ctest -R tst_saveasflow
+add_executable(tst_saveasflow tests/tst_saveasflow.cpp)
+target_link_libraries(tst_saveasflow PRIVATE crt-editor Qt6::Test Qt6::Widgets KF6::TextEditor)
+add_test(NAME tst_saveasflow COMMAND tst_saveasflow)
+
 # ctest -R tst_singleinstance
 add_executable(tst_singleinstance tests/tst_singleinstance.cpp)
 target_link_libraries(tst_singleinstance PRIVATE crt-launch Qt6::Test Qt6::Network)

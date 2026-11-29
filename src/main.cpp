@@ -47,6 +47,7 @@
 #include "src/shell/BorlandMenu.h"
 #include "src/bridge/ContentBridge.h"
 #include "src/editor/EditorTabManager.h"
+#include "src/editor/SaveAsFlow.h"
 #include "src/editor/StatusSelectors.h"
 #include "src/settings/CrtSettings.h"
 #include "src/settings/SettingsDialog.h"
@@ -1005,20 +1006,28 @@ int main(int argc, char** argv)
             }
         });
         on(act("actionFileSave"), [&tabs] { tabs.saveActive(); });
-        on(act("actionFileSaveAs"), [&shell, &tabs, &recentFiles, refreshRecents] {
+        // Save-As is ONE command, shared by the File menu and the quit funnel
+        // (Xadium 2026-11-29). The quit path used to call tabs.saveActiveAs(),
+        // which is KTextEditor's own Qt dialog - a host-themed window with no
+        // Places column and none of this app's recents. Running both paths
+        // through this one lambda is what stops them drifting apart again.
+        auto saveAsWithDock = [&shell, &tabs, &recentFiles, refreshRecents]() -> bool {
             QString start = QDir::currentPath();
             if (auto* d = tabs.activeDocument())
                 if (!d->url().isEmpty())
                     start = QFileInfo(d->url().toLocalFile()).absolutePath();
-            const QString f = TvFileDock::getSaveFileName(
-                &shell, QObject::tr("Save File As"), start,
-                QStringLiteral("All files (*)"), recentFiles.entries());
-            if (!f.isEmpty()) {
-                tabs.saveActiveAs(QUrl::fromLocalFile(f));
-                recentFiles.add(f);
-                refreshRecents();
-            }
-        });
+            const QString saved = SaveAsFlow::saveActiveAs(tabs, [&] {
+                return TvFileDock::getSaveFileName(
+                    &shell, QObject::tr("Save File As"), start,
+                    QStringLiteral("All files (*)"), recentFiles.entries());
+            });
+            if (saved.isEmpty())
+                return false;      // cancelled, or the write failed: nothing saved
+            recentFiles.add(saved);
+            refreshRecents();
+            return true;
+        };
+        on(act("actionFileSaveAs"), [saveAsWithDock] { saveAsWithDock(); });
         // File > Close (user request 2026-11-28): close the active tab. The
         // manager keeps a fresh empty tab when the last document goes, so the
         // window never ends up with no document at all.
@@ -1064,7 +1073,7 @@ int main(int argc, char** argv)
         // handler (fires inside QCoreApplication::quit()), but requestQuit also
         // persists explicitly before quitting so a window-close exit cannot skip
         // it (Defect B).
-        auto requestQuit = [&shell, &tabs, &sessions]() -> bool {
+        auto requestQuit = [&shell, &tabs, &sessions, saveAsWithDock]() -> bool {
             // Gather modified state across every tab.
             QList<bool> modified;
             for (KTextEditor::Document* d : tabs.documents())
@@ -1089,11 +1098,14 @@ int main(int argc, char** argv)
                     if (!d || !d->isModified())
                         continue;
                     if (d->url().isEmpty()) {
-                        // Untitled: Save-As. Activate its tab so saveActiveAs
-                        // targets the right document.
+                        // Untitled: the SAME Save-As the File menu runs, so the
+                        // user gets the app's own dock with its Places column
+                        // instead of Kate's Qt dialog. Activate the tab first so
+                        // both the start folder and the saved document are the
+                        // right ones.
                         tabs.setActiveIndex(i);
-                        if (!tabs.saveActiveAs())
-                            return false;   // user cancelled Save-As -> stay open
+                        if (!saveAsWithDock())
+                            return false;   // cancelled -> stay open, keep edits
                     } else {
                         tabs.setActiveIndex(i);
                         tabs.saveActive();
@@ -2402,7 +2414,7 @@ int main(int argc, char** argv)
         const int delay = qEnvironmentVariableIntValue("CRT_KATE_CLOSEPROBE_DELAY");
         const QByteArray choiceArg = qgetenv("CRT_KATE_CLOSEPROBE_CHOICE");
         QTimer::singleShot(delay > 0 ? delay : 1500, &app,
-                           [&app, &tabs, closeOut, choiceArg, &shell, &engine]() {
+                           [&app, &tabs, closeOut, choiceArg, &shell, &engine, &bridge]() {
             if (KTextEditor::Document* d = tabs.activeDocument())
                 d->setText(QStringLiteral("modified for close probe"));
             // Click the requested plate WHILE the funnel's nested loop runs -
@@ -2424,6 +2436,35 @@ int main(int argc, char** argv)
             // Trigger the exit by either route: the window close (onClosing ->
             // confirmClose) or the File > Exit action. Both must land in the
             // SAME funnel - CRT_KATE_CLOSEPROBE_VIA=exit picks the menu path.
+            //
+            // The evidence timers are armed BEFORE the trigger: close() blocks
+            // inside whatever dialog the funnel opens, so anything scheduled
+            // after it would never run (and a Save-As parks the app in the
+            // dock's nested loop, where these timers still fire).
+            if (const QByteArray shot = qgetenv("CRT_KATE_CLOSEPROBE_SHOT"); !shot.isEmpty())
+                QTimer::singleShot(1500, &app, [&bridge, shot] {
+                    bridge.frame().save(QString::fromUtf8(shot));
+                });
+            QTimer::singleShot(1800, &app, [closeOut, &shell]() {
+                QFile f(QString::fromUtf8(closeOut));
+                if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                    // "alive" = the prompt blocked the close. WHICH dialog is up
+                    // is part of the evidence (2026-11-29): the Save-As must be
+                    // the app's own dock, a child of the shell, not a native
+                    // QFileDialog in a top-level window of its own.
+                    const bool dock = shell.findChild<TvFileDock*>() != nullptr;
+                    bool nativeDialog = false;
+                    for (QWidget* w : QApplication::topLevelWidgets())
+                        if (w->isVisible() && w->inherits("QFileDialog"))
+                            nativeDialog = true;
+                    f.write(QStringLiteral("alive dock=%1 native=%2\n")
+                                .arg(dock ? 1 : 0)
+                                .arg(nativeDialog ? 1 : 0)
+                                .toUtf8());
+                    f.close();
+                }
+                QCoreApplication::exit(0);
+            });
             if (qgetenv("CRT_KATE_CLOSEPROBE_VIA") == "exit") {
                 auto* mb = shell.findChild<MenuBar*>();
                 QAction* exitAction =
@@ -2433,14 +2474,6 @@ int main(int argc, char** argv)
             } else if (auto* win = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0))) {
                 win->close();   // -> onClosing -> confirmClose() -> funnel
             }
-            QTimer::singleShot(800, &app, [closeOut]() {
-                QFile f(QString::fromUtf8(closeOut));
-                if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-                    f.write("alive\n");   // prompt blocked the close
-                    f.close();
-                }
-                QCoreApplication::exit(0);
-            });
         });
     }
 

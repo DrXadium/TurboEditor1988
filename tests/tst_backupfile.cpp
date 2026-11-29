@@ -130,6 +130,11 @@ private slots:
             f.write("version 2\n");
             f.close();
         }
+        // Since 2026-11-29 openFile() ACTIVATES a tab that already shows this
+        // file instead of adding a second one, so a genuine re-open means
+        // closing the tab first. That is deliberate: activating must not write
+        // files on disk as a side effect of switching tabs.
+        m.closeTab(m.indexOfFile(QUrl::fromLocalFile(path)));
         m.openFile(QUrl::fromLocalFile(path));
         QCOMPARE(readFile(dir.path() + QStringLiteral("/draft.txt.bak")),
                  QStringLiteral("version 2\n"));
