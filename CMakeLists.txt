@@ -16,7 +16,7 @@ project(turbo-kate LANGUAGES CXX)
 # version. Prefer `git describe --tags` at configure time (the tag the build
 # came from), stripped to a bare X.Y.Z; fall back to a checked-in default when
 # git is absent (a tarball build) or describe yields nothing usable.
-set(CRT_KATE_FALLBACK_VERSION "0.1.5")
+set(CRT_KATE_FALLBACK_VERSION "0.1.6")
 set(CRT_KATE_VERSION "${CRT_KATE_FALLBACK_VERSION}")
 find_package(Git QUIET)
 if(Git_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")

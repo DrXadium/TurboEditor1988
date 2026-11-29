@@ -35,7 +35,7 @@ inline QString version()
 #ifdef CRT_KATE_VERSION
     return QStringLiteral(CRT_KATE_VERSION);
 #else
-    return QStringLiteral("0.1.5");
+    return QStringLiteral("0.1.6");
 #endif
 }
 
