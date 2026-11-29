@@ -231,6 +231,14 @@ private slots:
         QVERIFY2(bar.displayedText().contains(path),
                  qPrintable(QStringLiteral("displayedText() must stay raw: %1")
                                 .arg(bar.displayedText())));
+
+        // A hint that STARTS with '<' must not be mistaken for the count line's
+        // rich HTML ("<span..." is the only rich text this bar builds itself).
+        const QString angled = QStringLiteral("<b>not markup</b>.txt");
+        bar.setContextHint(angled);
+        QVERIFY2(lab->text().contains(QStringLiteral("&lt;b&gt;not markup")),
+                 qPrintable(QStringLiteral("a hint beginning with '<' was taken as markup: %1")
+                                .arg(lab->text())));
     }
 
     // TV-revision2 spec 7: while a dropdown is open the status line is
