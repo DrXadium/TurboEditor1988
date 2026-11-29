@@ -104,6 +104,22 @@ int main(int argc, char** argv)
     // created - the editor still works, it just cannot accept hand-offs.
     instance.listen();
 
+    // A hand-off can arrive while the QML scene is still loading (engine.load
+    // runs nested event loops). Dropping it would lose a double-click, so
+    // requests queue here until applyRequested is installed further down.
+    QVector<QUrl> pendingOpenFiles;
+    std::function<void(const QVector<QUrl>&)> applyRequested;   // set when ready
+    QObject::connect(&instance, &SingleInstance::openRequested, &app,
+                     [&pendingOpenFiles, &applyRequested](const QStringList& tokens,
+                                                          const QString& senderCwd) {
+                         const QVector<QUrl> urls =
+                             LaunchArgs::resolveFiles(tokens, senderCwd);
+                         if (applyRequested)
+                             applyRequested(urls);
+                         else
+                             pendingOpenFiles += urls;
+                     });
+
     // The Borland chrome, rendered offscreen (never mapped to a real window).
     ShellWindow shell;
     shell.resize(1280, 800);
@@ -1415,21 +1431,23 @@ int main(int argc, char** argv)
     engine.load(QUrl::fromLocalFile(qmlRoot + QStringLiteral("/src/main.qml")));
     if (engine.rootObjects().isEmpty())
         return 1;
-    // A second launch hands its files over the instance socket: open them as tabs
-    // (the SAME rule as the command line, via openRequestedFiles) and bring the
-    // window forward, so double-clicking a file feels like it landed.
-    QObject::connect(&instance, &SingleInstance::openRequested, &app,
-                     [openRequestedFiles, &engine](const QStringList& tokens,
-                                                   const QString& senderCwd) {
-                         openRequestedFiles(LaunchArgs::resolveFiles(tokens, senderCwd));
-                         if (auto* window = qobject_cast<QQuickWindow*>(
-                                 engine.rootObjects().value(0))) {
-                             // Wayland may refuse the focus steal; the tab is open
-                             // and active either way, only the raise is lost.
-                             window->requestActivate();
-                             window->raise();
-                         }
-                     });
+    // The window exists now, so hand-offs can be shown: the same rule as the
+    // command line (openRequestedFiles), then bring the window forward so
+    // double-clicking a file feels like it landed.
+    applyRequested = [openRequestedFiles, &engine](const QVector<QUrl>& urls) {
+        openRequestedFiles(urls);
+        if (auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0))) {
+            // Wayland may refuse the focus steal; the tab is open and active
+            // either way, only the raise is lost.
+            window->requestActivate();
+            window->raise();
+        }
+    };
+    // Anything that arrived during startup is applied now, in arrival order.
+    if (!pendingOpenFiles.isEmpty()) {
+        applyRequested(pendingOpenFiles);
+        pendingOpenFiles.clear();
+    }
     // Apply CRT_KATE_SIZE to the QML window (its onWidth/onHeightChanged
     // handlers push the size down to the bridged shell).
     if (forcedW > 0 && forcedH > 0) {

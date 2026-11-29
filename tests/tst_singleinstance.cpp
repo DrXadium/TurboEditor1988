@@ -148,6 +148,28 @@ private slots:
         SingleInstance server(name);
         QVERIFY2(server.listen(), "listen() refused a stale socket file");
     }
+
+    // ...but a socket somebody ANSWERS must not be cleared. Clicking the app icon
+    // while the editor is open starts a second process; if that one takes the
+    // socket, the window the user is actually looking at stops receiving files.
+    void listen_does_not_steal_a_live_socket()
+    {
+        const QString name = uniqueName("steal");
+        SingleInstance first(name);
+        QVERIFY(first.listen());
+        QSignalSpy spy(&first, &SingleInstance::openRequested);
+
+        SingleInstance second(name);
+        QVERIFY2(!second.listen(),
+                 "a second instance took the socket from the running one");
+
+        // The live instance must still be the one receiving hand-offs.
+        SingleInstance client(name);
+        QVERIFY(client.sendToRunningInstance(QStringLiteral("/work"),
+                                             { QStringLiteral("a.txt") }));
+        QVERIFY(spy.wait(2000));
+        QCOMPARE(spy.count(), 1);
+    }
 };
 
 QTEST_GUILESS_MAIN(TstSingleInstance)

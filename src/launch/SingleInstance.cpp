@@ -15,6 +15,19 @@ namespace {
 // cannot make the editor buffer a gigabyte.
 constexpr int kMaxPayloadBytes = 1024 * 1024;
 
+// Does anybody actually answer on this socket name? A socket FILE can be left
+// behind by a killed instance (clearing it is right) or owned by a live one
+// (clearing it would dethrone the window the user is looking at).
+bool someoneAnswers(const QString& name, int timeoutMs = 200)
+{
+    QLocalSocket probe;
+    probe.connectToServer(name);
+    if (!probe.waitForConnected(timeoutMs))
+        return false;
+    probe.disconnectFromServer();
+    return true;
+}
+
 }   // namespace
 
 QString SingleInstance::socketName()
@@ -34,6 +47,13 @@ bool SingleInstance::listen()
     if (m_server)
         return true;
 
+    // Check BEFORE listening, not after failing: Qt's QLocalServer::listen()
+    // unlinks an existing socket file and rebinds WITHOUT reporting an error, so
+    // a second copy of the app would silently take over and leave the running
+    // window looking alive while every hand-off went to the newcomer.
+    if (someoneAnswers(m_name))
+        return false;
+
     m_server = new QLocalServer(this);
     // User-only: the payload names files to open, and another account has no
     // business writing to this socket.
@@ -41,9 +61,9 @@ bool SingleInstance::listen()
     connect(m_server, &QLocalServer::newConnection, this, &SingleInstance::onNewConnection);
 
     if (!m_server->listen(m_name)) {
-        // A killed instance leaves its socket file behind and the next launch
-        // would refuse to start. Clearing the stale file and retrying once keeps
-        // a crashed editor from making the app unlaunchable.
+        // A killed instance leaves its socket file behind. Clearing it keeps a
+        // crashed editor from making the app unlaunchable (the liveness probe
+        // above already ruled out a live owner).
         QLocalServer::removeServer(m_name);
         if (!m_server->listen(m_name)) {
             delete m_server;
