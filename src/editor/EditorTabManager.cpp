@@ -2036,6 +2036,30 @@ void EditorTabManager::replaceWithFiles(const QVector<QUrl>& urls, int activeInd
     setActiveIndex(qBound(0, activeIndex, int(m_docs.size()) - 1));
 }
 
+void EditorTabManager::restoreUntitled(const QString& text)
+{
+    // Same construction as newDocument(): a fresh document + view appended as
+    // the active tab, then seed its buffer. setText() marks the doc modified,
+    // so clear the flag to open it CLEAN - a restored buffer is a snapshot of
+    // work already accounted for, not a new unsaved edit (Kate-style).
+    KTextEditor::Document* doc = createDoc();
+    if (!doc)
+        return;
+    if (!text.isEmpty())
+        doc->setText(text);
+    KTextEditor::View* view = doc->createView(nullptr);
+    m_docs.append(doc);
+    m_views.append(view);
+    m_container->addWidget(view);
+    m_container->setFocusProxy(view);
+    m_active = m_docs.size() - 1;
+    m_container->setCurrentIndex(m_active);
+    doc->setModified(false);
+    syncTabs();
+    finishView(view);
+    trackActiveCursor();
+}
+
 void EditorTabManager::affixActiveLines(const QString& affix, bool atEnd)
 {
     KTextEditor::View* v = activeView();

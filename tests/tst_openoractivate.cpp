@@ -152,6 +152,36 @@ private slots:
             QUrl::fromLocalFile(dir.path() + QStringLiteral("/nope.txt"))));
         QCOMPARE(m.viewCount(), baseline);
     }
+
+    // Untitled persistence (2026-11-29): a fileless buffer with content is
+    // reopened by restoreUntitled() as a CLEAN Untitled tab (no `*`), carrying
+    // the exact text that was in the buffer at exit.
+    void restoreUntitled_opens_clean_tab_with_text()
+    {
+        EditorTabManager m;
+        const int baseline = m.viewCount();
+
+        m.restoreUntitled(QStringLiteral("line one\nline two"));
+
+        QCOMPARE(m.viewCount(), baseline + 1);
+        KTextEditor::Document* doc = m.activeDocument();
+        QVERIFY(doc);
+        QVERIFY2(doc->url().isEmpty(), "a restored untitled tab must have no file");
+        QCOMPARE(doc->text(), QStringLiteral("line one\nline two"));
+        QVERIFY2(!doc->isModified(),
+                 "a restored untitled buffer opens CLEAN (Kate-style), not modified");
+    }
+
+    // An empty restore text still creates a valid (blank) untitled tab - the
+    // placeholder the editor always keeps - and never crashes.
+    void restoreUntitled_empty_text_still_yields_a_tab()
+    {
+        EditorTabManager m;
+        const int baseline = m.viewCount();
+        m.restoreUntitled(QString());
+        QCOMPARE(m.viewCount(), baseline + 1);
+        QVERIFY(m.activeDocument());
+    }
 };
 
 QTEST_MAIN(TstOpenOrActivate)

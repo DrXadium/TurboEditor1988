@@ -249,6 +249,10 @@ public:
     // used to come up blank. A tab the user has typed into is NOT a placeholder
     // and is never closed. `activeIndex` is clamped.
     void replaceWithFiles(const QVector<QUrl>& urls, int activeIndex);
+    // Untitled persistence (2026-11-29): reopen a fileless buffer that had
+    // content as a CLEAN Untitled tab (Kate-style, no `*`) carrying its text.
+    // Appends a new tab and makes it active. Empty text yields a blank tab.
+    void restoreUntitled(const QString& text);
 
     // Pure line transforms behind the Edit menu's line tools (2026-11-19).
     // affixLines() inserts `affix` at the start or end of every line; a CRLF's

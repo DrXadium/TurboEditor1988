@@ -675,21 +675,55 @@ int main(int argc, char** argv)
     auto restoreEntries = [&tabs](const QVector<SessionManager::Entry>& entries) {
         if (entries.isEmpty())
             return;
-        // replaceWithFiles, NOT a loop of openFile: openFile appends, and the
-        // manager already holds an empty untitled tab, so appending left the
-        // restored file in tab 1 while activeIndex 0 selected the blank
-        // placeholder - the launch-time restore came up empty (2026-11-20).
-        QVector<QUrl> urls;
-        int want = 0;
-        for (int i = 0; i < entries.size(); ++i) {
-            urls.append(entries[i].fileUrl);
-            if (entries[i].activeIndex >= 0 && entries[i].activeIndex < entries.size())
-                want = entries[i].activeIndex;
+        // Restore the mixed file+untitled set IN ENTRY ORDER so the restored
+        // strip matches what was saved (file, untitled, file stays that order).
+        // replaceWithFiles cannot interleave, so drive it entry by entry: a file
+        // opens via openFile, an untitled buffer via restoreUntitled. The
+        // manager starts with one pristine placeholder tab; openFile and
+        // restoreUntitled both APPEND, so drop that placeholder first (only when
+        // it is still pristine) so entry index i maps to tab index i.
+        const int activeEntry = [&entries]() {
+            for (int i = 0; i < entries.size(); ++i)
+                if (entries[i].activeIndex >= 0 && entries[i].activeIndex < entries.size())
+                    return entries[i].activeIndex;
+            return 0;
+        }();
+
+        // Open every entry in saved order. The manager starts with one pristine
+        // placeholder tab (empty url, empty text, not modified), so entries land
+        // at indices 1..n behind it. Both openFile and restoreUntitled APPEND,
+        // preserving order. Then drop the placeholder: by now it is NOT the last
+        // tab, so closeTab(0) removes it for good instead of respawning a fresh
+        // one (closeTab only calls newDocument() when the LAST tab goes).
+        const bool hadPlaceholder = [&tabs]() {
+            if (tabs.viewCount() != 1)
+                return false;
+            KTextEditor::Document* first = tabs.activeDocument();
+            return first && first->url().isEmpty() && first->text().isEmpty()
+                   && !first->isModified();
+        }();
+
+        for (const auto& e : entries) {
+            if (e.fileUrl.isEmpty())
+                tabs.restoreUntitled(e.bufferText);
+            else
+                tabs.openFile(e.fileUrl);
         }
-        tabs.replaceWithFiles(urls, want);
+
+        // Drop the pristine placeholder now that real tabs exist behind it, so
+        // entry index i maps to tab index i.
+        if (hadPlaceholder && tabs.viewCount() > 1
+            && tabs.viewFileUrl(0).isEmpty() && tabs.viewText(0).isEmpty())
+            tabs.closeTab(0);
+
+        // Land on the saved active tab and cursor.
+        const int want = qBound(0, activeEntry, int(entries.size()) - 1);
+        if (want < tabs.viewCount())
+            tabs.setActiveIndex(want);
+        const auto& wantEntry = entries[qBound(0, activeEntry, int(entries.size()) - 1)];
         if (KTextEditor::View* v = tabs.activeView())
             v->setCursorPosition(
-                KTextEditor::Cursor(entries[want].line, entries[want].column));
+                KTextEditor::Cursor(wantEntry.line, wantEntry.column));
     };
     if (!sessions.lastSession().isEmpty() && sessions.restoreSession(sessions.lastSession()))
         restoreEntries(sessions.entries());
