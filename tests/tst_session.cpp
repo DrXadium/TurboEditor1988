@@ -253,6 +253,59 @@ private slots:
         QCOMPARE(autos.size(), 10);
         QVERIFY(autos.contains(name));   // newest survives
     }
+
+    // Untitled persistence (2026-11-29): a fileless buffer with content rides
+    // the session entry as `bufferText`, so a relaunch can reopen it as an
+    // Untitled tab. Round-trips through real disk IO like every other field.
+    void bufferText_roundtrip_for_untitled_buffer() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        SessionManager saver;
+        saver.setSessionsDir(dir.path());
+        SessionManager::Entry e;
+        e.fileUrl = QUrl();               // no file: this is an untitled buffer
+        e.bufferText = QStringLiteral("draft\nsecond line");
+        e.line = 1;
+        e.column = 6;
+        e.activeIndex = 0;
+        saver.setEntries({ e });
+        saver.saveSession("untitled1");
+
+        SessionManager loader;
+        loader.setSessionsDir(dir.path());
+        QVERIFY2(loader.restoreSession("untitled1"), "restore failed for untitled session");
+        const auto entries = loader.entries();
+        QCOMPARE(entries.size(), 1);
+        QVERIFY2(entries[0].fileUrl.isEmpty(), "untitled entry must have no fileUrl");
+        QCOMPARE(entries[0].bufferText, QStringLiteral("draft\nsecond line"));
+        QCOMPARE(entries[0].line, 1);
+        QCOMPARE(entries[0].column, 6);
+    }
+
+    // Backward compatibility: a session file written BEFORE bufferText existed
+    // (no key) must restore exactly as before - file fields parse, bufferText
+    // comes back empty. Additive field, so old sessions never break.
+    void legacy_session_without_bufferText_restores_cleanly() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile f(dir.filePath("legacy.json"));
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("{\"entries\":[{\"fileUrl\":\"file:///tmp/old.txt\",\"line\":7,"
+                "\"column\":2,\"activeIndex\":0}]}");
+        f.close();
+
+        SessionManager m;
+        m.setSessionsDir(dir.path());
+        QVERIFY2(m.restoreSession("legacy"), "restore failed for legacy session");
+        const auto entries = m.entries();
+        QCOMPARE(entries.size(), 1);
+        QCOMPARE(entries[0].fileUrl, QUrl::fromLocalFile("/tmp/old.txt"));
+        QCOMPARE(entries[0].line, 7);
+        QCOMPARE(entries[0].column, 2);
+        QVERIFY2(entries[0].bufferText.isEmpty(),
+                 "a session with no bufferText key must restore bufferText empty");
+    }
 };
 
 int main(int argc, char** argv)

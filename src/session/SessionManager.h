@@ -20,6 +20,11 @@ public:
         int line = 0;
         int column = 0;
         int activeIndex = 0;
+        // Untitled buffers (2026-11-29): a fileless tab carries its text here
+        // so a relaunch can reopen it as an Untitled tab. Empty for every
+        // file-backed entry, and the key is additive in the JSON - a session
+        // file written before this field existed restores with bufferText empty.
+        QString bufferText;
     };
 
     explicit SessionManager(QObject* parent = nullptr);

@@ -118,6 +118,7 @@ void SessionManager::saveSession(const QString& name)
         o.insert(QStringLiteral("line"), e.line);
         o.insert(QStringLiteral("column"), e.column);
         o.insert(QStringLiteral("activeIndex"), e.activeIndex);
+        o.insert(QStringLiteral("bufferText"), e.bufferText);
         arr.append(o);
     }
     QJsonObject root;
@@ -148,6 +149,7 @@ bool SessionManager::restoreSession(const QString& name)
         e.line = o.value(QStringLiteral("line")).toInt();
         e.column = o.value(QStringLiteral("column")).toInt();
         e.activeIndex = o.value(QStringLiteral("activeIndex")).toInt();
+        e.bufferText = o.value(QStringLiteral("bufferText")).toString();
         out.append(e);
     }
     m_entries = out;
