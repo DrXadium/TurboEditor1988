@@ -14,7 +14,15 @@ class QWidget;
 // the triggered action to switch documents.
 namespace TabListMenu {
 
-QMenu* build(QWidget* parent, const QStringList& titles, int active);
+// `paths` is index-aligned with `titles` and optional: a non-empty entry
+// becomes that action's status tip, which ContentBridge::registerPopup() shows
+// in the status bar while the entry is highlighted (a statusTip wins over the
+// action text). That is how the tab list names the file's FULL PATH - the
+// title alone cannot tell two index.html files apart. Leave an entry empty for
+// a buffer with no file (untitled): the hint then falls back to the title,
+// which is the only name that buffer has.
+QMenu* build(QWidget* parent, const QStringList& titles, int active,
+             const QStringList& paths = QStringList());
 
 // Where the dropdown opens: below the ▼ control, RIGHT-aligned to it, and
 // clamped so the whole list stays inside `shellGlobal`. Without the clamp a

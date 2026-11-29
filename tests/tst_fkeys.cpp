@@ -210,6 +210,29 @@ private slots:
         QVERIFY(open->shortcuts().size() >= 1);
     }
 
+    // Xadium 2026-11-29: the hint now carries a FILE PATH, the first
+    // user-supplied string this label ever renders. A path may hold &, < or >,
+    // which the rich-text label would eat as markup or an entity ("R&D" showed
+    // as "R&D" only by luck; "&amp;" would have vanished). The hint is data,
+    // so it is escaped on the way into the label and stays raw in
+    // displayedText() for callers that compare strings.
+    void status_hint_escapes_rich_text_characters() {
+        FKeyStatusBar bar;
+        const QString path = QStringLiteral("/home/x/R&D <draft>.txt");
+        bar.setContextHint(path);
+        auto* lab = bar.findChild<QLabel*>(QStringLiteral("fkeyLabel"));
+        QVERIFY(lab);
+        QVERIFY2(lab->text().contains(QStringLiteral("R&amp;D")),
+                 qPrintable(QStringLiteral("raw & reached the rich-text label: %1")
+                                .arg(lab->text())));
+        QVERIFY2(lab->text().contains(QStringLiteral("&lt;draft&gt;")),
+                 qPrintable(QStringLiteral("raw angle brackets reached the label: %1")
+                                .arg(lab->text())));
+        QVERIFY2(bar.displayedText().contains(path),
+                 qPrintable(QStringLiteral("displayedText() must stay raw: %1")
+                                .arg(bar.displayedText())));
+    }
+
     // TV-revision2 spec 7: while a dropdown is open the status line is
     // REPLACED by "F1 Help | <hint>": F1 red, "Help" black, a black vertical
     // bar, then the hint text in black. Covers all five View-item hints.

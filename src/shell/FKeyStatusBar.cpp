@@ -72,8 +72,11 @@ void FKeyStatusBar::refreshLabel()
     const QString text = displayedText();
     // The count line arrives as explicit rich HTML (labels black, values
     // red); tvRich() would re-wrap it and only knows how to RED key names.
-    // The context hint is plain text and still needs that treatment.
-    lab->setText(text.startsWith(QLatin1Char('<')) ? text : tvRich(text));
+    // The context hint is plain text and still needs that treatment - and it
+    // is the first USER-SUPPLIED string this label renders (a file path since
+    // 2026-11-29), so it is escaped first: a path may contain &, < or >, which
+    // the rich-text engine would otherwise read as an entity or markup.
+    lab->setText(text.startsWith(QLatin1Char('<')) ? text : tvRich(text.toHtmlEscaped()));
 }
 
 // The count line, exactly as the spec pins it: black label, red value, two

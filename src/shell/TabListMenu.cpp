@@ -5,7 +5,8 @@
 
 namespace TabListMenu {
 
-QMenu* build(QWidget* parent, const QStringList& titles, int active)
+QMenu* build(QWidget* parent, const QStringList& titles, int active,
+             const QStringList& paths)
 {
     // Parent to the TOP-LEVEL widget, not to the caller's widget.
     //
@@ -23,6 +24,11 @@ QMenu* build(QWidget* parent, const QStringList& titles, int active)
     for (int i = 0; i < titles.size(); ++i) {
         QAction* a = menu->addAction(titles.at(i));
         a->setData(i);
+        // The status bar hint for this entry: the file's full path when it has
+        // one (a title alone cannot tell two index.html apart), otherwise
+        // nothing - the hint then falls back to the action text, which is the
+        // only name an untitled buffer has.
+        a->setStatusTip(paths.value(i));
         a->setCheckable(true);
         a->setChecked(i == active);
     }

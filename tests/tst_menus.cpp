@@ -1633,6 +1633,64 @@ private slots:
         b.unregisterPopup(view);
     }
 
+    // Xadium 2026-11-29: hovering an entry in the tab-list dropdown names the
+    // file's FULL PATH in the status bar. The title alone is ambiguous as soon
+    // as two folders hold an index.html, and the path is what someone picking
+    // between them needs. The hint bar takes an action's statusTip in
+    // preference to its text (ContentBridge::registerPopup), so the path goes
+    // there and the tab titles stay exactly as the tab row shows them.
+    void tab_list_entries_carry_the_full_path_as_their_hint() {
+        const QStringList titles{ QStringLiteral("index.html"), QStringLiteral("notes.txt"),
+                                  QStringLiteral("Untitled") };
+        const QStringList paths{ QStringLiteral("/home/x/site/index.html"),
+                                 QStringLiteral("/home/x/notes.txt"), QString() };
+        QMenu* menu = TabListMenu::build(nullptr, titles, /*active=*/0, paths);
+        QVERIFY(menu);
+        QCOMPARE(menu->actions().size(), 3);
+        QCOMPARE(menu->actions().at(0)->statusTip(), QStringLiteral("/home/x/site/index.html"));
+        QCOMPARE(menu->actions().at(1)->statusTip(), QStringLiteral("/home/x/notes.txt"));
+        QVERIFY2(menu->actions().at(2)->statusTip().isEmpty(),
+                 "an untitled buffer has no path: the hint must fall back to its title");
+        QCOMPARE(menu->actions().at(0)->text(), QStringLiteral("index.html"));
+        delete menu;
+    }
+
+    // The same thing driven the way the app drives it: a registered popup, a
+    // synthesized mouse move over one entry, and the bar's own text.
+    void tab_list_hover_shows_the_full_path_in_the_status_bar() {
+        ShellWindow w;
+        w.resize(900, 600);
+        w.show();
+        ContentBridge b;
+        b.setShellWindow(&w);
+        QCoreApplication::processEvents();
+
+        const QString path = QStringLiteral("/home/x/site/index.html");
+        QMenu* menu = TabListMenu::build(&w, { QStringLiteral("index.html") },
+                                        /*active=*/0, { path });
+        QVERIFY(menu);
+        b.registerPopup(menu);
+        menu->move(w.pos() + QPoint(40, 60));
+        QCoreApplication::processEvents();
+
+        QAction* entry = menu->actions().value(0);
+        QVERIFY(entry);
+        const QPoint pt = itemCenterInShell(menu, entry, &w);
+        b.forwardMouseEvent(QEvent::MouseMove, Qt::NoButton, Qt::NoButton,
+                            Qt::NoModifier, pt.x(), pt.y());
+        QCoreApplication::processEvents();
+
+        FKeyStatusBar* bar = w.fkeyStatusBar();
+        QVERIFY(bar);
+        QVERIFY2(bar->displayedText().contains(path),
+                 qPrintable(QStringLiteral("status bar shows no path: %1")
+                                .arg(bar->displayedText())));
+
+        menu->hide();
+        b.unregisterPopup(menu);
+        delete menu;
+    }
+
     // Spec 6: the dropdown casts a HARD black drop shadow offset (+2 cols,
     // +1 row): 2 cells wide along the right edge starting one row below the
     // top, and 1 row tall along the bottom edge starting 2 cells right of the

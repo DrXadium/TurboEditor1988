@@ -500,7 +500,13 @@ int main(int argc, char** argv)
             TabStrip* s = shell.tabStrip();
             if (!s)
                 return;
-            QMenu* menu = TabListMenu::build(s, s->titles(), s->activeIndex());
+            // The tab row publishes titles only, so the full paths for the
+            // status-bar hint come from the manager - index-aligned with the
+            // titles it emitted through tabsChanged.
+            QStringList paths;
+            for (KTextEditor::Document* d : tabs.documents())
+                paths << (d ? d->url().toLocalFile() : QString());
+            QMenu* menu = TabListMenu::build(s, s->titles(), s->activeIndex(), paths);
             const QRect cell = s->tabListRect();
             // popup(), never exec(): the shell is never mapped (WA_DontShowOnScreen),
             // so exec()'s nested event loop blocks the GUI thread forever - the
