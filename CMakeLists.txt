@@ -369,6 +369,21 @@ add_library(crt-autosave STATIC
 target_include_directories(crt-autosave PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(crt-autosave PUBLIC Qt6::Core)
 
+# Default-app file opening (2026-11-27): command-line file arguments and the
+# hand-off to a running instance. Core + Network only, so it links into both the
+# app and its tests without dragging in the shell.
+add_library(crt-launch STATIC
+  src/launch/LaunchArgs.cpp
+  src/launch/LaunchArgs.h
+)
+target_include_directories(crt-launch PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(crt-launch PUBLIC Qt6::Core Qt6::Network)
+
+# ctest -R tst_launchargs
+add_executable(tst_launchargs tests/tst_launchargs.cpp)
+target_link_libraries(tst_launchargs PRIVATE crt-launch Qt6::Test)
+add_test(NAME tst_launchargs COMMAND tst_launchargs)
+
 # Task 6 test: ctest -R tst_settings
 # Links crt-shell too: the stepper-parity test loads :/borland.qss (owned by
 # crt-shell's resources) to replicate the app's 16px font environment.
