@@ -60,6 +60,19 @@ void FKeyStatusBar::ensureLabel()
     // The stretch-1 slot is far wider than the line: without a left alignment
     // the count would float centered, not start at column 12.
     lab->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    // The hint may be an arbitrarily long file path. A QLabel's default
+    // minimumSizeHint is as wide as its TEXT, QStatusBar sizes its row from
+    // that, and the WINDOW's minimum width then follows the row - so a long
+    // path made the shell unable to shrink below the path's width, squeezing
+    // the editor (reported 2026-11-29: minimum width 270 -> 1590). Decouple the
+    // label's minimum from its content: it may be as narrow as the bar gives it
+    // (it still gets the whole stretch-1 slot to paint in), so the text is
+    // displayed - clipped when the row is short - but never forces a wider
+    // window. Wrapping is off (one line, as the status bar has always been).
+    lab->setWordWrap(false);
+    lab->setMinimumWidth(0);
+    lab->setMaximumWidth(QWIDGETSIZE_MAX);   // no fixed cap: take the slot
+    lab->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     addWidget(lab, 1);
 }
 

@@ -241,6 +241,49 @@ private slots:
                                 .arg(lab->text())));
     }
 
+    // Xadium 2026-11-29, reported live: hovering a tab entry whose path is very
+    // long made the status line's LABEL as wide as the text (QLabel's default
+    // minimumSizeHint tracks its content), QStatusBar sized its row from that,
+    // and the WINDOW's minimum width followed - so the editor squeezed and the
+    // window could not shrink without resizing it. The hint must NEVER be able
+    // to widen the window: the bar keeps a one-line height, and the shell's
+    // minimum width stays at its normal value no matter how long the path.
+    void long_context_hint_never_widens_the_window()
+    {
+        ShellWindow w;
+        w.resize(700, 400);
+        w.show();
+        QCoreApplication::processEvents();
+        FKeyStatusBar* bar = w.fkeyStatusBar();
+        QVERIFY(bar);
+        auto* lab = bar->findChild<QLabel*>(QStringLiteral("fkeyLabel"));
+        QVERIFY(lab);
+
+        // Baseline: what the window needs with the normal count line.
+        const int baselineMinWidth = w.minimumSizeHint().width();
+
+        // A path far wider than the bar itself (the reported case).
+        const QString path = QStringLiteral(
+            "/run/smb-share/dr_xadium/192.168.1.20/documents/Fanfics/Writings-ETC/"
+            "Suburban-Senshi/Cressida-OMA.txt-and-a-long-tail-of-repeating-"
+            "characters-to-force-the-label-well-past-the-window-width");
+        bar->setContextHint(path);
+        QCoreApplication::processEvents();
+
+        QVERIFY2(bar->sizeHint().height() <= bar->fontMetrics().height() + 8,
+                 qPrintable(QStringLiteral("hint made the bar taller than one line: %1")
+                                .arg(bar->sizeHint().height())));
+        QVERIFY2(w.minimumSizeHint().width() <= baselineMinWidth,
+                 qPrintable(QStringLiteral(
+                     "the long hint widened the window: minimum width went %1 -> %2")
+                                .arg(baselineMinWidth)
+                                .arg(w.minimumSizeHint().width())));
+        // The text is still on the label (displayed, not dropped) - it is just
+        // not allowed to set the window's minimum width.
+        QVERIFY2(lab->text().contains(QStringLiteral("Cressida-OMA.txt")),
+                 "the hint text must still be present for display");
+    }
+
     // TV-revision2 spec 7: while a dropdown is open the status line is
     // REPLACED by "F1 Help | <hint>": F1 red, "Help" black, a black vertical
     // bar, then the hint text in black. Covers all five View-item hints.
