@@ -10,6 +10,7 @@
 #include <QMenuBar>
 #include <QLineEdit>
 #include <QAction>
+#include <QClipboard>
 #include "src/shell/ShellWindow.h"
 #include "src/shell/MenuBar.h"
 #include "src/shell/TabStrip.h"
@@ -394,6 +395,50 @@ private slots:
         b.dispatchShortcut(Qt::Key_V, Qt::ControlModifier);
 
         QCOMPARE(fired, 1);
+    }
+
+    // Xadium 2026-11-30: pasting with Ctrl+V inserted the text TWICE
+    // ("PORT=8100" became "PORT=8100PORT=8100") while Edit > Paste was correct.
+    // The menu triggers only the app action, but forwardKeyEvent() ran the app
+    // action AND Kate's own view action for the same chord. Both paste, so the
+    // buffer got two copies. This drives the REAL key path end to end against a
+    // real document - the older test only called dispatchShortcut() and so
+    // could never see the second paste.
+    void ctrl_v_pastes_the_clipboard_exactly_once() {
+        ShellWindow w;
+        w.resize(900, 600);
+        EditorTabManager tabs;
+        w.setEditorWidget(tabs.containerWidget());
+        w.setEditorShortcutHandler([&tabs](const QKeySequence& seq) {
+            return tabs.triggerActiveViewShortcut(seq);
+        });
+        ContentBridge b;
+        b.setShellWindow(&w);
+        w.show();
+        tabs.containerWidget()->grab();
+
+        KTextEditor::View* v = tabs.activeView();
+        QVERIFY2(v, "no active view");
+        KTextEditor::Document* doc = tabs.activeDocument();
+        QVERIFY2(doc, "no active document");
+        doc->setText(QString());
+        v->setCursorPosition(KTextEditor::Cursor(0, 0));
+
+        QGuiApplication::clipboard()->setText(QStringLiteral("PORT=8100"));
+
+        // The production wiring for the menu action (main.cpp): the shortcut on
+        // the QAction, and the handler that performs the paste.
+        MenuBar* mb = qobject_cast<MenuBar*>(w.menuBar());
+        QVERIFY2(mb, "menu bar missing");
+        QAction* paste = mb->findChild<QAction*>(QStringLiteral("actionEditPaste"));
+        QVERIFY2(paste, "Edit>Paste action missing");
+        paste->setShortcut(QKeySequence::Paste);
+        paste->setShortcutContext(Qt::ApplicationShortcut);
+        QObject::connect(paste, &QAction::triggered, &w, [&tabs](bool) { tabs.paste(); });
+
+        b.forwardKeyEvent(QEvent::KeyPress, Qt::Key_V, Qt::ControlModifier, QString());
+
+        QCOMPARE(doc->text().count(QStringLiteral("PORT=8100")), 1);
     }
 
     // Ctrl+Z / Ctrl+Y must reach Undo / Redo. Both actions start DISABLED (a

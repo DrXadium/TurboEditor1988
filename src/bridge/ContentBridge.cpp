@@ -438,11 +438,18 @@ void ContentBridge::forwardKeyEvent(int type, int key, int modifiers,
 
     // With no active window Qt's shortcut map never runs, so dispatch the
     // matching action directly. The menu's own actions win (Ctrl+X/C/V, F5...);
-    // otherwise the focused widget's actions get their turn. That second step
-    // is what makes arrow keys, Backspace and Delete work at all: KTextEditor
-    // binds them to bare-key QAction shortcuts, and its key handler only types
-    // text. Modifier chords carry an empty `text`, so this must not be gated on
-    // non-empty text.
+    // otherwise the editor's action collection, then the focused widget's
+    // actions get their turn. That last step is what makes arrow keys,
+    // Backspace and Delete work at all: KTextEditor binds them to bare-key
+    // QAction shortcuts, and its key handler only types text. Modifier chords
+    // carry an empty `text`, so this must not be gated on non-empty text.
+    //
+    // EXACTLY ONE of these may run per keystroke. Several chords are bound on
+    // BOTH sides - Ctrl+V is Edit>Paste AND Kate's edit_paste - and when both
+    // were allowed to fire, one Ctrl+V pasted twice: "PORT=8100" became
+    // "PORT=8100PORT=8100" (Xadium 2026-11-30). Measured: the app action alone
+    // pastes one copy, Kate's action alone pastes one copy, so a chord bound
+    // on both must stop at the menu's own action.
     //
     // SKIPPED for a popup: while a dropdown is open the keystroke belongs to it
     // (otherwise Ctrl+A inside a menu would also reach the editor's Select All).
@@ -450,7 +457,7 @@ void ContentBridge::forwardKeyEvent(int type, int key, int modifiers,
         const QKeySequence seq(static_cast<Qt::Key>(key)
                                | static_cast<Qt::KeyboardModifiers>(modifiers));
         const bool menuFired = dispatchShortcut(key, modifiers);
-        const bool editorFired = m_shell->triggerEditorShortcut(seq);
+        const bool editorFired = menuFired ? false : m_shell->triggerEditorShortcut(seq);
         if (!menuFired && !editorFired)
             dispatchFocusedShortcut(target, key, modifiers);
     }
