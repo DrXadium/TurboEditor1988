@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ContentBridge.h"
+#include "src/editor/KeyNorm.h"
 #include "src/shell/ShellWindow.h"
 #include "src/shell/FKeyStatusBar.h"
 #include "src/shell/TvLineEdit.h"
@@ -454,8 +455,7 @@ void ContentBridge::forwardKeyEvent(int type, int key, int modifiers,
     // SKIPPED for a popup: while a dropdown is open the keystroke belongs to it
     // (otherwise Ctrl+A inside a menu would also reach the editor's Select All).
     if (evType == QEvent::KeyPress && !qobject_cast<QMenu*>(target)) {
-        const QKeySequence seq(static_cast<Qt::Key>(key)
-                               | static_cast<Qt::KeyboardModifiers>(modifiers));
+        const QKeySequence seq = normalizedSequence(key, modifiers);
         const bool menuFired = dispatchShortcut(key, modifiers);
         const bool editorFired = menuFired ? false : m_shell->triggerEditorShortcut(seq);
         if (!menuFired && !editorFired)
@@ -534,6 +534,18 @@ void ContentBridge::forwardWheelEvent(int dx, int dy, int buttons, int modifiers
 // holds focus. Neither is true here: the shell is never mapped, so during a
 // real keypress QApplication::activeWindow() is null and no QAction shortcut
 // ever matches. Fall back to finding the action ourselves.
+//
+// Qt's own matcher accepts a keypad press as the same shortcut as its plain
+// twin - the keypad arrow keys (NumLock OFF) still move the caret, Ctrl+Num+Left
+// still does Ctrl+Left. QKeySequence equality does NOT: "Left" != "Num+Left"
+// (raw 16777234 vs 553648146). Dropping KeypadModifier before comparing is
+// therefore the same normalization Qt applies, and without it Kate's
+// move_cursor_left (bound as plain "Left") never matched - Xadium 2026-11-30.
+QKeySequence ContentBridge::normalizedSequence(int key, int modifiers)
+{
+    return normalizeKeySequence(key, modifiers);
+}
+
 bool ContentBridge::dispatchShortcut(int key, int modifiers)
 {
     if (!m_shell)
@@ -541,8 +553,7 @@ bool ContentBridge::dispatchShortcut(int key, int modifiers)
     MenuBar* mb = qobject_cast<MenuBar*>(m_shell->menuBar());
     if (!mb)
         return false;
-    const QKeySequence seq(static_cast<Qt::Key>(key)
-                           | static_cast<Qt::KeyboardModifiers>(modifiers));
+    const QKeySequence seq = normalizedSequence(key, modifiers);
     for (QAction* a : mb->findChildren<QAction*>()) {
         if (!a || a->shortcut().isEmpty() || !a->isEnabled())
             continue;
@@ -564,8 +575,7 @@ bool ContentBridge::dispatchFocusedShortcut(QWidget* target, int key, int modifi
 {
     if (!target || !m_shell)
         return false;
-    const QKeySequence seq(static_cast<Qt::Key>(key)
-                           | static_cast<Qt::KeyboardModifiers>(modifiers));
+    const QKeySequence seq = normalizedSequence(key, modifiers);
     // Stop BELOW the shell: its actions belong to the menu, which
     // dispatchShortcut() has already had its say on, and scanning the whole
     // window here would also reach the other tabs' views.

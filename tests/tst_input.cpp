@@ -332,6 +332,76 @@ private slots:
         QCOMPARE(v->cursorPosition().line(), 1);
     }
 
+    // Xadium 2026-11-30: the numpad arrows (with NumLock OFF, so they are real
+    // arrow keys) did not move the cursor in the editor. Kate binds these to
+    // move_cursor_left/right/move_line_up/down as the PLAIN sequences ("Left",
+    // "Right", "Up", "Down" - measured from the view's action collection), but
+    // Qt reports a keypad press as that key PLUS Qt::KeypadModifier, and
+    // QKeySequence("Left") != QKeySequence("Num+Left") (measured: raw 16777234
+    // vs 553648146). The dispatch therefore missed Kate's action entirely, and
+    // Kate's canvas accepted the press without doing anything - so the caret
+    // never moved. The KeypadModifier must be treated as an alias of "no
+    // modifier" when matching, exactly as Qt's own shortcut matcher does.
+    void keypad_arrow_keys_move_the_editor_cursor() {
+        ShellWindow w;
+        w.resize(900, 600);
+        EditorTabManager tabs;
+        w.setEditorWidget(tabs.containerWidget());
+        w.setEditorShortcutHandler([&tabs](const QKeySequence& seq) {
+            return tabs.triggerActiveViewShortcut(seq);
+        });
+        ContentBridge b;
+        b.setShellWindow(&w);
+        w.show();
+        tabs.containerWidget()->grab();
+
+        KTextEditor::View* v = tabs.activeView();
+        QVERIFY2(v, "no active view");
+        KTextEditor::Document* doc = tabs.activeDocument();
+        QVERIFY2(doc, "no active document");
+        doc->setText(QStringLiteral("alpha\nbeta"));
+        v->setCursorPosition(KTextEditor::Cursor(0, 3));
+
+        // NumLock OFF: the key is still Left/Right/Up/Down, just with the
+        // keypad modifier set - this is the reported case.
+        b.forwardKeyEvent(QEvent::KeyPress, Qt::Key_Right, Qt::KeypadModifier, QString());
+        QCOMPARE(v->cursorPosition().column(), 4);
+
+        b.forwardKeyEvent(QEvent::KeyPress, Qt::Key_Left, Qt::KeypadModifier, QString());
+        QCOMPARE(v->cursorPosition().column(), 3);
+
+        b.forwardKeyEvent(QEvent::KeyPress, Qt::Key_Down, Qt::KeypadModifier, QString());
+        QCOMPARE(v->cursorPosition().line(), 1);
+
+        // NumLock ON keypad arrows still move (regression: do not fix this by
+        // making the plain key do nothing).
+        b.forwardKeyEvent(QEvent::KeyPress, Qt::Key_Left, Qt::NoModifier, QString());
+        QCOMPARE(v->cursorPosition().column(), 2);
+    }
+
+    // The same rule on the DIRECT path (no bridge): a keypad sequence handed
+    // straight to the editor must find Kate's plain-key binding. Callers may
+    // bypass the bridge, so EditorTabManager normalizes on its own rather than
+    // trusting that a caller did it.
+    void direct_keypad_sequence_finds_the_editor_action() {
+        EditorTabManager tabs;
+        tabs.containerWidget()->grab();
+        KTextEditor::View* v = tabs.activeView();
+        QVERIFY2(v, "no active view");
+        tabs.activeDocument()->setText(QStringLiteral("alpha\nbeta"));
+        v->setCursorPosition(KTextEditor::Cursor(0, 3));
+
+        QVERIFY2(tabs.triggerActiveViewShortcut(
+                     QKeySequence(Qt::Key_Right | Qt::KeypadModifier)),
+                 "keypad Right did not resolve to Kate's Right action");
+        QCOMPARE(v->cursorPosition().column(), 4);
+
+        QVERIFY2(tabs.triggerActiveViewShortcut(
+                     QKeySequence(Qt::Key_Left | Qt::KeypadModifier)),
+                 "keypad Left did not resolve to Kate's Left action");
+        QCOMPARE(v->cursorPosition().column(), 3);
+    }
+
     // Backspace and Delete are actions too, and Kate's canvas widget ACCEPTS a
     // Backspace press without doing anything (the action does the work), so a
     // "was the key accepted?" gate would leave deletion dead as well.

@@ -6,6 +6,7 @@
 #include <QMouseEvent>
 #include <QClipboard>
 #include "EditorTabManager.h"
+#include "KeyNorm.h"
 #include "HexSwatchProvider.h"
 #include "FindReplaceDialog.h"
 #include "LineAffixDialog.h"
@@ -648,8 +649,21 @@ bool EditorTabManager::triggerActiveViewShortcut(const QKeySequence& seq)
     if (!ac)
         return false;
     const auto actions = ac->actions();
+    // The bridge normalizes keypad presses (KeypadModifier) before handing the
+    // sequence over, so `seq` here is usually already plain - but this method is
+    // also callable directly, so normalize both sides again rather than
+    // trusting the caller. KeyNorm.h is the one rule for that.
+    const int want = normalizeKey(seq);
     for (QAction* a : actions) {
-        if (!a || !a->shortcuts().contains(seq))
+        if (!a)
+            continue;
+        bool matches = false;
+        for (const QKeySequence& s : a->shortcuts())
+            if (normalizeKey(s) == want) {
+                matches = true;
+                break;
+            }
+        if (!matches)
             continue;
         // Kate leaves its edit actions DISABLED until focusInEvent fires
         // (slotGotFocus -> activateEditActions). On this unmapped

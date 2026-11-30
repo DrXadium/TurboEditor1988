@@ -101,6 +101,14 @@ public:
     QQuickItem* sourceItem() const { return m_sourceItem; }
     void setSourceItem(QQuickItem* item);
 
+    // One keystroke -> one action. Qt's own shortcut matcher accepts a keypad
+    // press as the same shortcut as the plain key (NumLock OFF: the arrow keys
+    // still move the caret), but QKeySequence("Left") != QKeySequence("Num+Left")
+    // (measured 2026-11-30: raw 16777234 vs 553648146) and an exact == misses.
+    // Both sides go through this so a keypad key resolves to the action bound
+    // for its non-keypad twin. Static, not Q_INVOKABLE: nothing in QML calls it.
+    static QKeySequence normalizedSequence(int key, int modifiers);
+
 signals:
     void frameChanged();
     void sourceItemChanged();
