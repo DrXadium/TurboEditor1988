@@ -5,6 +5,30 @@ Vision shell, with cool-retro-term's CRT pipeline running over the whole window.
 
 ![TurboEditor1988 icon](packaging/turbo-kate.png)
 
+## Install
+
+Download `TurboEditor1988-x86_64.AppImage` from the
+[latest release](https://github.com/DrXadium/TurboEditor1988/releases/latest),
+make it executable, and run it:
+
+```sh
+chmod +x TurboEditor1988-x86_64.AppImage
+./TurboEditor1988-x86_64.AppImage
+```
+
+Each release also carries `TurboEditor1988-x86_64.AppImage.sha256`, the
+checksum the in-app updater verifies before replacing anything. Verify a
+download by hand with `sha256sum -c TurboEditor1988-x86_64.AppImage.sha256`.
+
+### Auto-update
+
+On launch the app queries the repository's releases and, when a newer tag than
+its own version exists, **Help → About** shows an *Update now* plate. Choosing
+it downloads the new AppImage plus its `.sha256`, verifies the digest, and
+swaps the installed file into place (an interrupted update leaves the previous
+AppImage untouched). Releases are published manually — there is no CI
+automation — so an update appears only when a new tag is published.
+
 ## What it is
 
 TurboEditor1988 is a desktop text editor built on KDE's KTextEditor engine. The
@@ -69,6 +93,15 @@ bash scripts/run_qml_tests.sh tst_sweep
 
 The QML suites also compile the shader sources with `qsb` and run the pixel
 assertions in `scripts/check_fx_pixels.py`.
+
+## Releases
+
+Releases are manual (no CI): bump the version in `CMakeLists.txt`, tag `vX.Y.Z`
+*before* building so `git describe` bakes it in, run
+`scripts/make_appimage.sh`, publish a GitHub release carrying the AppImage and
+its `.sha256`, and install atomically. The full checklist lives in the internal
+`HANDOFF.md` (not published); the gist above is what a contributor needs to
+produce an equivalent build.
 
 ## Configuration
 
