@@ -171,6 +171,14 @@ add_executable(tst_bridge tests/tst_bridge.cpp)
 target_link_libraries(tst_bridge PRIVATE crt-bridge crt-editor Qt6::Test Qt6::Widgets KF6::TextEditor)
 add_test(NAME tst_bridge COMMAND tst_bridge)
 
+# 2026-11-30 File > Open starts in the active document's folder: ctest -R tst_activedir
+add_executable(tst_activedir tests/tst_activedir.cpp)
+# Header-only seam (src/editor/ActiveDir.h), so nothing links it in - just the
+# source root, which is what the include path needs.
+target_include_directories(tst_activedir PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(tst_activedir PRIVATE Qt6::Test)
+add_test(NAME tst_activedir COMMAND tst_activedir)
+
 # Input-forwarding test: ctest -R tst_input
 add_executable(tst_input tests/tst_input.cpp)
 # The arrow/backspace regression tests drive a REAL KTextEditor view through

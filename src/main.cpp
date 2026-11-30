@@ -47,6 +47,7 @@
 #include "src/shell/BorlandMenu.h"
 #include "src/bridge/ContentBridge.h"
 #include "src/editor/EditorTabManager.h"
+#include "src/editor/ActiveDir.h"
 #include "src/editor/SaveAsFlow.h"
 #include "src/editor/StatusSelectors.h"
 #include "src/settings/CrtSettings.h"
@@ -977,9 +978,14 @@ int main(int argc, char** argv)
         // QFileDialog opens a host-themed top-level window above the CRT scene,
         // which is exactly what the user asked to get rid of.
         on(act("actionFileOpen"), [&shell, &tabs, &recentFiles, refreshRecents] {
+            // Start where the OPEN FILE is, not where the process launched
+            // (2026-11-30): File > Open used to open in QDir::currentPath().
+            const QString start = activeDocumentDir(
+                tabs.activeDocument() ? tabs.activeDocument()->url() : QUrl(),
+                QDir::currentPath());
             const QString f = TvFileDock::getOpenFileName(
                 &shell, QObject::tr("Open File"),
-                QDir::currentPath(), QStringLiteral("All files (*)"),
+                start, QStringLiteral("All files (*)"),
                 recentFiles.entries());
             if (!f.isEmpty()) {
                 tabs.openFile(QUrl::fromLocalFile(f));
@@ -994,7 +1000,10 @@ int main(int argc, char** argv)
            [&shell, &tabs, &recentFiles, refreshRecents] {
             const QString f = TvFileDock::getOpenFileName(
                 &shell, QObject::tr("Open File as Split"),
-                QDir::currentPath(), QStringLiteral("All files (*)"),
+                activeDocumentDir(tabs.activeDocument() ? tabs.activeDocument()->url()
+                                                        : QUrl(),
+                                  QDir::currentPath()),
+                QStringLiteral("All files (*)"),
                 recentFiles.entries());
             if (!f.isEmpty()) {
                 // The file must land in the NEW right pane; pane 0 keeps the
