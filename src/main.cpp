@@ -1567,6 +1567,17 @@ int main(int argc, char** argv)
     engine.load(QUrl::fromLocalFile(qmlRoot + QStringLiteral("/src/main.qml")));
     if (engine.rootObjects().isEmpty())
         return 1;
+    // Wire the LIVE window geometry into CrtSettings so every save (the
+    // debounced autosave and the aboutToQuit handler above, both of which run
+    // after this line) captures the current size/position. Registered here,
+    // not earlier, because the QWindow only exists after engine.load() - the
+    // provider is a std::function set now and called later, so main()'s
+    // declaration order (requestQuit sits before `engine`) stops mattering.
+    crtSettings.setWindowGeometryProvider([&engine]() -> QRect {
+        if (auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0)))
+            return QRect(w->x(), w->y(), w->width(), w->height());
+        return {};   // invalid: save() skips the capture
+    });
     // The window exists now, so hand-offs can be shown: the same rule as the
     // command line (openRequestedFiles), then bring the window forward so
     // double-clicking a file feels like it landed.
@@ -1583,6 +1594,28 @@ int main(int argc, char** argv)
     if (!pendingOpenFiles.isEmpty()) {
         applyRequested(pendingOpenFiles);
         pendingOpenFiles.clear();
+    }
+    // Restore the last-used window geometry (2026-11-30, Xadium: "it keeps
+    // opening up larger"). The QML Window is the real visible window, so its
+    // size/position are what get restored; its onWidth/onHeightChanged handlers
+    // then push the size down to the bridged shell as usual. Applied BEFORE
+    // CRT_KATE_SIZE (below) so a dev probe still wins when both are set.
+    if (crtSettings.hasWindowGeometry()) {
+        if (auto* rootWin =
+                qobject_cast<QQuickWindow*>(engine.rootObjects().value(0))) {
+            const QSize sz(qMax(crtSettings.windowWidth(), 320),
+                           qMax(crtSettings.windowHeight(), 240));
+            const QPoint pos(crtSettings.windowX(), crtSettings.windowY());
+            // Off-screen guard: keep the SIZE always, but only restore the
+            // POSITION when it lands on a connected screen (an unplugged
+            // monitor must not strand the window out of view).
+            if (CrtSettings::isOnAnyScreen(pos)) {
+                rootWin->setX(pos.x());
+                rootWin->setY(pos.y());
+            }
+            rootWin->setWidth(sz.width());
+            rootWin->setHeight(sz.height());
+        }
     }
     // Apply CRT_KATE_SIZE to the QML window (its onWidth/onHeightChanged
     // handlers push the size down to the bridged shell).
@@ -2483,6 +2516,28 @@ int main(int argc, char** argv)
             } else if (auto* win = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0))) {
                 win->close();   // -> onClosing -> confirmClose() -> funnel
             }
+        });
+    }
+
+    // Dev aid (unset in normal runs): CRT_KATE_GEOMPROBE=<report.txt> writes the
+    // QML window's live width/height/x/y there, then quits through the normal
+    // path (aboutToQuit -> CrtSettings::save -> the provider captures the same
+    // geometry). Paired with tests/e2e-geometry.sh it proves a relaunch restores
+    // the geometry the previous run left behind. Same family as the other
+    // CRT_KATE_*_PROBE env vars.
+    if (const QByteArray geomOut = qgetenv("CRT_KATE_GEOMPROBE"); !geomOut.isEmpty()) {
+        const int delay = qEnvironmentVariableIntValue("CRT_KATE_GEOMPROBE_DELAY");
+        QTimer::singleShot(delay > 0 ? delay : 1500, &app, [&app, &engine, geomOut]() {
+            QByteArray s;
+            if (auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0)))
+                s = QByteArray("w=") + QByteArray::number(w->width())
+                    + " h=" + QByteArray::number(w->height())
+                    + " x=" + QByteArray::number(w->x())
+                    + " y=" + QByteArray::number(w->y());
+            QFile f(QString::fromUtf8(geomOut));
+            if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+                f.write(s + '\n');
+            QCoreApplication::quit();
         });
     }
 

@@ -3,6 +3,8 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QDir>
+#include <QGuiApplication>
+#include <QScreen>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <algorithm>
@@ -86,6 +88,7 @@ CrtSettings::CrtSettings(QObject* parent) : QObject(parent)
         &CrtSettings::minimapVisibleChanged, &CrtSettings::showRecentFilesChanged,
         &CrtSettings::backupOnOpenChanged,
         &CrtSettings::showFullPathInTitleChanged,
+        &CrtSettings::windowGeometryChanged,
         &CrtSettings::scanlinesEnabledChanged,
     };
     for (Signal signal : changed)
@@ -136,6 +139,11 @@ void CrtSettings::resetToDefaults()
     m_showRecentFiles = true;
     m_backupOnOpen = true;
     m_showFullPathInTitle = false;
+    m_windowWidth = 1280;
+    m_windowHeight = 800;
+    m_windowX = 0;
+    m_windowY = 0;
+    m_hasWindowGeometry = false;
 }
 
 bool CrtSettings::scanlinesEnabled() const
@@ -178,6 +186,25 @@ CRT_SET(bool, MinimapVisible, m_minimapVisible, minimapVisibleChanged)
 CRT_SET(bool, ShowRecentFiles, m_showRecentFiles, showRecentFilesChanged)
 CRT_SET(bool, BackupOnOpen, m_backupOnOpen, backupOnOpenChanged)
 CRT_SET(bool, ShowFullPathInTitle, m_showFullPathInTitle, showFullPathInTitleChanged)
+
+// Window setters are explicit (not CRT_SET): the first one that changes
+// anything must ALSO raise the hasWindowGeometry flag, so a debounced autosave
+// (no explicit save() call) persists a real geometry rather than leaving the
+// "never saved" marker in the file. Plain CRT_SET would leave the flag false
+// and the next launch would ignore the value it just wrote.
+#define CRT_SET_WINDOW(name, member)                                       \
+    void CrtSettings::setWindow##name(int v)                               \
+    {                                                                      \
+        if (member == v) return;                                           \
+        member = v;                                                        \
+        m_hasWindowGeometry = true;                                        \
+        emit windowGeometryChanged();                                      \
+    }
+CRT_SET_WINDOW(Width, m_windowWidth)
+CRT_SET_WINDOW(Height, m_windowHeight)
+CRT_SET_WINDOW(X, m_windowX)
+CRT_SET_WINDOW(Y, m_windowY)
+#undef CRT_SET_WINDOW
 // Clamped to the spin box range: 0/negative would mean "never" or a hot loop.
 void CrtSettings::setAutosaveIntervalSeconds(int v)
 {
@@ -340,6 +367,14 @@ bool CrtSettings::load()
     m_backupOnOpen = s.value(QStringLiteral("backupOnOpen"), true).toBool();
     m_showFullPathInTitle =
         s.value(QStringLiteral("showFullPathInTitle"), false).toBool();
+    // Window geometry: "hasWindowGeometry" is the gate, so a fresh store keeps
+    // the 1280x800 default and never reports a saved geometry.
+    m_hasWindowGeometry =
+        s.value(QStringLiteral("hasWindowGeometry"), false).toBool();
+    m_windowWidth = s.value(QStringLiteral("windowWidth"), m_windowWidth).toInt();
+    m_windowHeight = s.value(QStringLiteral("windowHeight"), m_windowHeight).toInt();
+    m_windowX = s.value(QStringLiteral("windowX"), m_windowX).toInt();
+    m_windowY = s.value(QStringLiteral("windowY"), m_windowY).toInt();
 
     // Named profiles are one JSON object so arbitrary (slash-containing) names
     // never collide with QSettings' hierarchical key syntax.
@@ -399,6 +434,7 @@ bool CrtSettings::load()
     emit showRecentFilesChanged();
     emit backupOnOpenChanged();
     emit showFullPathInTitleChanged();
+    emit windowGeometryChanged();
     emit scanlinesEnabledChanged();
     m_loading = false;
     return true;
@@ -419,8 +455,42 @@ void CrtSettings::restoreDevBrightness()
     m_savedBrightness = -1.0;
 }
 
+// A saved window position must land on a connected screen or the app would
+// open off-screen (unplugged monitor, display rearranged between sessions).
+// Pure static so it is unit-testable without constructing a window: it walks
+// QGuiApplication::screens() and reports whether any screen contains p.
+bool CrtSettings::isOnAnyScreen(const QPoint& p)
+{
+    const auto screens = QGuiApplication::screens();
+    for (QScreen* s : screens)
+        if (s && s->geometry().contains(p))
+            return true;
+    return false;
+}
+
+void CrtSettings::setWindowGeometryProvider(WindowGeometryProvider provider)
+{
+    m_windowGeometryProvider = std::move(provider);
+}
+
 bool CrtSettings::save()
 {
+    // Pull the LIVE window geometry at write time (2026-11-30). The provider
+    // is registered after the QML engine exists; calling it here means every
+    // save path - debounced autosave, aboutToQuit, an explicit save() - stores
+    // the current size/position, and declaration order in main() never matters.
+    // An invalid rect (no window yet, e.g. an early test save) skips the capture
+    // and keeps whatever is already stored.
+    if (m_windowGeometryProvider) {
+        const QRect g = m_windowGeometryProvider();
+        if (g.isValid()) {
+            m_windowWidth = g.width();
+            m_windowHeight = g.height();
+            m_windowX = g.x();
+            m_windowY = g.y();
+            m_hasWindowGeometry = true;
+        }
+    }
     QSettings s(storePath(), QSettings::IniFormat);
     s.beginGroup(QStringLiteral("crt"));
     s.setValue(QStringLiteral("contrast"), m_contrast);
@@ -456,6 +526,11 @@ bool CrtSettings::save()
     s.setValue(QStringLiteral("showRecentFiles"), m_showRecentFiles);
     s.setValue(QStringLiteral("backupOnOpen"), m_backupOnOpen);
     s.setValue(QStringLiteral("showFullPathInTitle"), m_showFullPathInTitle);
+    s.setValue(QStringLiteral("hasWindowGeometry"), m_hasWindowGeometry);
+    s.setValue(QStringLiteral("windowWidth"), m_windowWidth);
+    s.setValue(QStringLiteral("windowHeight"), m_windowHeight);
+    s.setValue(QStringLiteral("windowX"), m_windowX);
+    s.setValue(QStringLiteral("windowY"), m_windowY);
 
     // Merge profiles written by another instance since this one loaded: a
     // stale instance (a second window, a dev probe, a slow quit) must not

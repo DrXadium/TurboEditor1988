@@ -605,6 +605,11 @@ target_link_libraries(tst_syntax PRIVATE crt-editor Qt6::Test Qt6::Widgets
                       KF6::TextEditor KF6::SyntaxHighlighting)
 add_test(NAME tst_syntax COMMAND tst_syntax)
 
+# 2026-11-30 window geometry persistence (size + position): ctest -R tst_windowgeometry
+add_executable(tst_windowgeometry tests/tst_windowgeometry.cpp)
+target_link_libraries(tst_windowgeometry PRIVATE crt-settings Qt6::Test Qt6::Widgets)
+add_test(NAME tst_windowgeometry COMMAND tst_windowgeometry)
+
 # Task 6: the app entry point (ShellWindow + ContentBridge + EffectChain QML).
 # Renamed crt-kate -> turbo-kate (user-facing name is TURBO Kate). The installed
 # QML layout stays share/crt-kate so the runtime lookup is untouched.

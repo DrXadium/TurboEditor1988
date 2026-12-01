@@ -2,12 +2,15 @@
 #pragma once
 #include <QObject>
 #include <QColor>
+#include <QPoint>
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
 #include <QMap>
+#include <QRect>
 #include <QSet>
 #include <QTimer>
+#include <functional>
 
 // C++ mirror of cool-retro-term's ApplicationSettings effect model (Task 2's
 // QML CrtSettings), with QSettings persistence and NOTIFY signals so a QML
@@ -137,6 +140,33 @@ public:
     bool showFullPathInTitle() const { return m_showFullPathInTitle; }
     void setShowFullPathInTitle(bool on);
 
+    // Window geometry (2026-11-30, Xadium: "it keeps opening up larger").
+    // The visible QML Window's size and position, saved so a relaunch opens
+    // where/how it was left. hasWindowGeometry() distinguishes "never saved"
+    // (fresh store) from "saved at these values" so the app only restores when
+    // there is something to restore. The off-screen guard is a static helper:
+    // a saved position outside every connected screen keeps the SIZE but drops
+    // the POSITION (never open off-screen on an unplugged monitor).
+    int windowWidth() const { return m_windowWidth; }
+    int windowHeight() const { return m_windowHeight; }
+    int windowX() const { return m_windowX; }
+    int windowY() const { return m_windowY; }
+    bool hasWindowGeometry() const { return m_hasWindowGeometry; }
+    void setWindowWidth(int v);
+    void setWindowHeight(int v);
+    void setWindowX(int v);
+    void setWindowY(int v);
+    // True when the point lands inside at least one connected screen.
+    static bool isOnAnyScreen(const QPoint& p);
+    // The live window geometry, read at save time. Registered by the
+    // composition root AFTER the QML engine exists (it cannot be captured
+    // earlier - the QWindow is only created at engine.load()). Returns an
+    // invalid rect when no window is available, so save() skips the capture.
+    // Mirrors SessionManager's entry-provider pattern: declaration order in
+    // main() stops mattering, because the provider runs at aboutToQuit.
+    using WindowGeometryProvider = std::function<QRect()>;
+    void setWindowGeometryProvider(WindowGeometryProvider provider);
+
     bool scanlinesEnabled() const;
     bool curvatureEnabled() const { return m_screenCurvature > 0; }
     bool glowEnabled() const { return m_bloom > 0 || m_glowingLine > 0; }
@@ -241,6 +271,7 @@ signals:
     void showRecentFilesChanged();
     void backupOnOpenChanged();
     void showFullPathInTitleChanged();
+    void windowGeometryChanged();
     void scanlinesEnabledChanged();
 
 private:
@@ -285,6 +316,13 @@ private:
     bool m_showRecentFiles = true;   // the File menu's Recent Files submenu
     bool m_backupOnOpen = true;      // write a sibling .bak when a file opens
     bool m_showFullPathInTitle = false;  // window title shows the file's path
+    // Window geometry: only meaningful once hasWindowGeometry is true (a fresh
+    // store has none, so the app keeps its default 1280x800 placement).
+    int m_windowWidth = 1280;
+    int m_windowHeight = 800;
+    int m_windowX = 0;
+    int m_windowY = 0;
+    bool m_hasWindowGeometry = false;
     QMap<QString, QVariantMap> m_profiles;   // name -> effect values
     // Names deleted in THIS instance; a stale instance must not resurrect
     // them when save() merges profiles written since it loaded.
@@ -292,6 +330,7 @@ private:
     QString m_currentProfile;
     QString m_storePath;   // empty => default QSettings location
     double m_savedBrightness = -1.0;   // brightness before applyDevBrightness (>=0 when active)
+    WindowGeometryProvider m_windowGeometryProvider;
 
     QTimer m_saveTimer;
     bool m_loading = false;
