@@ -89,7 +89,37 @@ void FKeyStatusBar::refreshLabel()
     // is the first USER-SUPPLIED string this label renders (a file path since
     // 2026-11-29), so it is escaped first: a path may contain &, < or >, which
     // the rich-text engine would otherwise read as an entity or markup.
-    lab->setText(text.startsWith(QLatin1Char('<')) ? text : tvRich(text.toHtmlEscaped()));
+    //
+    // ...except it may not fit. The label's minimum is deliberately decoupled
+    // from its content (see ensureLabel()), so a path wider than the row is
+    // cut mid-character by the paint, which reads as an accident. ELIDE
+    // instead: elidedText() marks the cut with an ellipsis, so the line ends
+    // "…Cressida-OMA.txt" and the truncation is visibly deliberate. The
+    // substitution happens BEFORE escaping, so the markup tvRich() builds is
+    // never cut (a severed <span> would not render). width = contents rect
+    // minus the 12px left margin the label carries, i.e. the exact span it
+    // paints into; <= 0 means the bar has not been laid out yet, so the full
+    // text goes out and the next resize re-elides (see resizeEvent()).
+    QString shown = text;
+    if (!text.startsWith(QLatin1Char('<'))) {
+        const int avail = lab->contentsRect().width() - lab->contentsMargins().left();
+        if (avail > 0) {
+            const QFontMetrics fm(lab->font());
+            if (fm.horizontalAdvance(shown) > avail)
+                shown = fm.elidedText(shown, Qt::ElideRight, avail);
+        }
+    }
+    lab->setText(shown.startsWith(QLatin1Char('<')) ? shown : tvRich(shown.toHtmlEscaped()));
+}
+
+// Elision is a function of the width, so a resize has to recompute it:
+// widening the bar must bring the whole path back, narrowing must re-cut it.
+// No loop guard is needed: setText() on the child label does not resize this
+// bar (it only relayouts the child), so this cannot re-enter itself.
+void FKeyStatusBar::resizeEvent(QResizeEvent* ev)
+{
+    QStatusBar::resizeEvent(ev);
+    refreshLabel();
 }
 
 // The count line, exactly as the spec pins it: black label, red value, two

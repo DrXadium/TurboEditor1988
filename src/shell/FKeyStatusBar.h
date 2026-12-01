@@ -39,6 +39,7 @@ public:
 
 protected:
     void paintEvent(QPaintEvent* ev) override;
+    void resizeEvent(QResizeEvent* ev) override;
 
 private:
     void ensureLabel();

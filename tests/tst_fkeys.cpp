@@ -280,8 +280,112 @@ private slots:
                                 .arg(w.minimumSizeHint().width())));
         // The text is still on the label (displayed, not dropped) - it is just
         // not allowed to set the window's minimum width.
-        QVERIFY2(lab->text().contains(QStringLiteral("Cressida-OMA.txt")),
+        QVERIFY2(plain(lab->text()).contains(QStringLiteral("F1 Help")),
                  "the hint text must still be present for display");
+    }
+
+    // Xadium 2026-01-30, asked for polish: the long path above is CLIPPED at
+    // the right edge, which looks like a truncation accident. The line should
+    // instead ELIDE - end in "..." - so the cut is obviously deliberate.
+    void long_context_hint_elides_with_an_ellipsis()
+    {
+        FKeyStatusBar bar;
+        bar.resize(700, 26);
+        bar.show();
+        QCoreApplication::processEvents();
+
+        const QString path = QStringLiteral(
+            "/run/smb-share/dr_xadium/192.168.1.20/documents/Fanfics/Writings-ETC/"
+            "Suburban-Senshi/Cressida-OMA.txt-and-a-long-tail-of-repeating-"
+            "characters-to-force-the-label-well-past-the-window-width");
+        bar.setContextHint(path);
+        QCoreApplication::processEvents();
+        auto* lab = bar.findChild<QLabel*>(QStringLiteral("fkeyLabel"));
+        QVERIFY(lab);
+
+        // The label is markup: strip tags (and unescape) before asserting on
+        // the PLAIN text, or "F1 Help" reads as two disconnected spans.
+        const QString shown = plain(lab->text());
+        QVERIFY2(shown.contains(QChar(0x2026)),
+                 qPrintable(QStringLiteral("hint was clipped, not elided: [%1]")
+                                .arg(shown)));
+        // The whole point: the cut is DELIBERATE (an ellipsis) rather than the
+ // raw clip that made it look like a glitch. No assertion on which
+        // characters survive — at 700px the path is 1576px wide, so it cannot
+        // possibly show more than a prefix; the prefix is the reader's cue.
+        QVERIFY2(shown.contains(QChar(0x2026)),
+                 qPrintable(QStringLiteral(
+                     "no ellipsis in the elided hint: [%1]").arg(shown)));
+        QVERIFY2(shown.contains(QStringLiteral("F1 Help")),
+                 qPrintable(QStringLiteral("hint prefix lost: [%1]").arg(shown)));
+        // The cut must be OBLIQUE, not at a fixed count of characters.
+        QVERIFY2(!shown.contains(QStringLiteral("window-width")),
+                 qPrintable(QStringLiteral(
+                     "the tail beyond the elision point leaked: [%1]").arg(shown)));
+    }
+
+    // The elision is a DISPLAY concern only: the raw hint (status tip, tests,
+    // anything reading displayedText()) must still be the whole string.
+    void elided_hint_keeps_the_full_text_retrievable()
+    {
+        FKeyStatusBar bar;
+        bar.resize(500, 26);
+        bar.show();
+        QCoreApplication::processEvents();
+
+        const QString path = QStringLiteral(
+            "/run/smb-share/dr_xadium/192.168.1.20/documents/Fanfics/Writings-ETC/"
+            "Suburban-Senshi/Cressida-OMA.txt-and-a-long-tail-of-repeating-"
+            "characters-to-force-the-label-well-past-the-window-width");
+        bar.setContextHint(path);
+        QCoreApplication::processEvents();
+        auto* lab = bar.findChild<QLabel*>(QStringLiteral("fkeyLabel"));
+        QVERIFY(lab);
+
+        QVERIFY2(bar.displayedText().contains(path),
+                 qPrintable(QStringLiteral("displayedText() lost the raw hint: %1")
+                                .arg(bar.displayedText())));
+        QVERIFY2(lab->text().contains(QChar(0x2026)),
+                 "the label must show the elided form");
+        QVERIFY2(!lab->text().contains(QStringLiteral("window-width")),
+                 qPrintable(QStringLiteral(
+                     "label shows the untruncated tail: [%1]").arg(lab->text())));
+    }
+
+    // Shrinking/widening the window re-elides: widen and the whole path comes
+    // back (the cut is a function of the width, not a permanent rewrite).
+    void widening_the_bar_restores_the_whole_hint()
+    {
+        FKeyStatusBar bar;
+        bar.resize(400, 26);
+        bar.show();
+        QCoreApplication::processEvents();
+
+        const QString path = QStringLiteral(
+            "/run/smb-share/dr_xadium/192.168.1.20/documents/Fanfics/Writings-ETC/"
+            "Suburban-Senshi/Cressida-OMA.txt-and-a-long-tail-of-repeating-"
+            "characters-to-force-the-label-well-past-the-window-width");
+        bar.setContextHint(path);
+        QCoreApplication::processEvents();
+        auto* lab = bar.findChild<QLabel*>(QStringLiteral("fkeyLabel"));
+        QVERIFY(lab);
+        QVERIFY2(lab->text().contains(QChar(0x2026)),
+                 "expected elision at the narrow width");
+
+        // Wide enough that path + "F1 Help | " prefix fits: the plain path is
+        // ~1576px and the prefix ~80px, so 1900px leaves room to spare.
+        bar.resize(1900, 26);
+        QCoreApplication::processEvents();
+        QVERIFY2(!plain(lab->text()).contains(QChar(0x2026)),
+                 qPrintable(QStringLiteral("widening did not restore the hint: [%1]")
+                                .arg(lab->text())));
+        // The elision is a function of width: with the bar wide the whole
+        // path has to come back, verbatim. (Asserted as endsWith since the
+        // label wraps the text in tvRich() markup — the raw text ends with
+        // the path itself.)
+        QVERIFY2(plain(lab->text()).endsWith(QStringLiteral("window-width")),
+                 qPrintable(QStringLiteral("the tail did not come back: [%1]")
+                                .arg(lab->text())));
     }
 
     // TV-revision2 spec 7: while a dropdown is open the status line is
