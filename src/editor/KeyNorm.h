@@ -38,5 +38,8 @@ inline int normalizeKey(const QKeySequence& seq)
 {
     if (seq.isEmpty())
         return 0;
-    return seq[0] & ~static_cast<int>(Qt::KeypadModifier);
+    // seq[0] is a QKeyCombination; calling int() on it is deprecated in Qt6,
+    // so take the int directly and mask in the usual way.
+    const int packed = static_cast<int>(seq[0]);
+    return packed & ~static_cast<int>(Qt::KeypadModifier);
 }
