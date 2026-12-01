@@ -156,6 +156,12 @@ public:
     void setWindowHeight(int v);
     void setWindowX(int v);
     void setWindowY(int v);
+    // True when the window's x/y is a position the platform actually granted
+    // (not a compositor's fallback). Registered by the composition root after
+    // engine.load(); when it returns false, save() keeps the stored position
+    // rather than adopting whatever the platform reported - see save().
+    using WindowPositionGuard = std::function<bool()>;
+    void setWindowPositionGuard(WindowPositionGuard guard);
     // True when the point lands inside at least one connected screen.
     static bool isOnAnyScreen(const QPoint& p);
     // The live window geometry, read at save time. Registered by the
@@ -323,6 +329,7 @@ private:
     int m_windowX = 0;
     int m_windowY = 0;
     bool m_hasWindowGeometry = false;
+    WindowPositionGuard m_windowPositionGuard;
     QMap<QString, QVariantMap> m_profiles;   // name -> effect values
     // Names deleted in THIS instance; a stale instance must not resurrect
     // them when save() merges profiles written since it loaded.

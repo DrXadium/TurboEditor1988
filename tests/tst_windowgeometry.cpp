@@ -147,6 +147,105 @@ private slots:
             QCOMPARE(s.windowX(), 50);
         }
     }
+
+    // Wayland gives a client no way to choose where a toplevel opens
+    // (xdg_toplevel has no placement request), so a refused request comes back
+    // as the compositor's own choice - commonly the top-left 0,0. save() must
+    // NOT adopt that, or the 250 ms debounced write would replace the position
+    // the user chose. The size still updates: every platform honors it.
+    void refused_position_does_not_clobber_the_saved_one()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString store = dir.filePath("crt-kate.ini");
+        // Seed a real position the user chose.
+        {
+            CrtSettings s;
+            s.setStorePath(store);
+            s.setWindowX(50);
+            s.setWindowY(60);
+            s.setWindowWidth(1440);
+            s.setWindowHeight(900);
+            QVERIFY(s.save());
+        }
+        // The window was resized, but the platform REFUSED the placement and
+        // reports the unplaced top-left (guard answers "not placed").
+        {
+            CrtSettings s;
+            s.setStorePath(store);
+            QVERIFY(s.load());
+            s.setWindowGeometryProvider([] { return QRect(0, 0, 1920, 1080); });
+            s.setWindowPositionGuard([] { return false; });
+            QVERIFY(s.save());
+        }
+        {
+            CrtSettings s;
+            s.setStorePath(store);
+            QVERIFY(s.load());
+            QCOMPARE(s.windowWidth(), 1920);    // size: always taken
+            QCOMPARE(s.windowHeight(), 1080);
+            QCOMPARE(s.windowX(), 50);          // position: protected
+            QCOMPARE(s.windowY(), 60);
+        }
+    }
+
+    // When the platform DOES grant placement (or reports nothing to protect,
+    // e.g. a fresh run), a real x/y must round-trip - the guard must not be so
+    // aggressive that it stops persisting legitimate moves, including a genuine
+    // window parked at the top-left 0,0 via setWindowX/setWindowY.
+    void granted_position_is_persisted()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString store = dir.filePath("crt-kate.ini");
+        {
+            CrtSettings s;
+            s.setStorePath(store);
+            s.setWindowX(50);
+            s.setWindowY(60);
+            s.setWindowWidth(1440);
+            s.setWindowHeight(900);
+            QVERIFY(s.save());
+        }
+        // Guard says placed: whatever the provider reports is the truth.
+        {
+            CrtSettings s;
+            s.setStorePath(store);
+            QVERIFY(s.load());
+            s.setWindowGeometryProvider([] { return QRect(700, 400, 800, 600); });
+            s.setWindowPositionGuard([] { return true; });
+            QVERIFY(s.save());
+        }
+        {
+            CrtSettings s;
+            s.setStorePath(store);
+            QVERIFY(s.load());
+            QCOMPARE(s.windowX(), 700);
+            QCOMPARE(s.windowY(), 400);
+            QCOMPARE(s.windowWidth(), 800);
+        }
+
+        // Fresh run (never saved): nothing to protect, so the top-left the
+        // platform reports is stored as-is rather than treated as a refusal.
+        {
+            CrtSettings s;
+            s.setStorePath(store);
+            QVERIFY(s.load());
+            s.setWindowX(0);
+            s.setWindowY(0);
+            s.setWindowGeometryProvider([] { return QRect(0, 0, 640, 480); });
+            s.setWindowPositionGuard([] { return false; });
+            QVERIFY(s.save());
+        }
+        {
+            CrtSettings s;
+            s.setStorePath(store);
+            QVERIFY(s.load());
+            QCOMPARE(s.windowX(), 0);
+            QCOMPARE(s.windowY(), 0);
+            QCOMPARE(s.windowWidth(), 640);
+        }
+    }
 };
 
 int main(int argc, char** argv)

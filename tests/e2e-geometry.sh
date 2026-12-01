@@ -82,4 +82,28 @@ if grep -qE 'x=100000' <<<"$OUT"; then
 fi
 echo "PASS: an off-screen position is dropped but the size is kept"
 
+# ---- 4. a placement the platform REFUSES must not overwrite the store ------
+# Wayland gives a client no way to choose where a toplevel opens (xdg_toplevel
+# has no placement request), so setX/setY is ignored and the window reports the
+# compositor's own choice - typically the top-left 0,0. save() must keep the
+# position the user chose instead of persisting that 0,0 over it. The SIZE is
+# still updated: every platform honors it.
+cat > "$CFG" <<'EOF'
+[crt]
+hasWindowGeometry=true
+windowWidth=1024
+windowHeight=700
+windowX=111
+windowY=222
+EOF
+geom_run 1500 >/dev/null   # run, then quit: aboutToQuit -> CrtSettings::save()
+[ -f "$CFG" ] || fail "refused: the app never wrote the store"
+grep -qE '^windowX=111$' "$CFG" \
+    || fail "refused: stored windowX was clobbered (got: $(grep windowX "$CFG"))"
+grep -qE '^windowY=222$' "$CFG" \
+    || fail "refused: stored windowY was clobbered (got: $(grep windowY "$CFG"))"
+grep -qE '^hasWindowGeometry=true$' "$CFG" \
+    || fail "refused: hasWindowGeometry flag lost"
+echo "PASS: a refused placement does not overwrite the stored position"
+
 echo "ALL PASS"

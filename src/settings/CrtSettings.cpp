@@ -473,6 +473,11 @@ void CrtSettings::setWindowGeometryProvider(WindowGeometryProvider provider)
     m_windowGeometryProvider = std::move(provider);
 }
 
+void CrtSettings::setWindowPositionGuard(WindowPositionGuard guard)
+{
+    m_windowPositionGuard = std::move(guard);
+}
+
 bool CrtSettings::save()
 {
     // Pull the LIVE window geometry at write time (2026-11-30). The provider
@@ -484,10 +489,26 @@ bool CrtSettings::save()
     if (m_windowGeometryProvider) {
         const QRect g = m_windowGeometryProvider();
         if (g.isValid()) {
+            // Size is always taken: every platform the app ships on honors it.
+            //
+            // POSITION is conditional. Wayland gives a client no way to choose
+            // where a toplevel opens (xdg_toplevel has no placement request),
+            // so a compositor that ignores the requested position reports the
+            // compositor's own choice - commonly the top-left, 0,0. Writing
+            // that back would silently replace the spot the user actually
+            // chose (on X11, or by hand-editing the store) with 0,0, and the
+            // 250 ms debounced scheduleSave() would persist it mid-session. So:
+            // only adopt a position that is NOT the unplaced top-left, or that
+            // the caller already reported as placed (a genuine 0,0 top-left
+            // window still round-trips through setWindowX/setWindowY).
             m_windowWidth = g.width();
             m_windowHeight = g.height();
-            m_windowX = g.x();
-            m_windowY = g.y();
+            const bool placed =
+                m_windowPositionGuard ? m_windowPositionGuard() : true;
+            if (placed && (g.x() != 0 || g.y() != 0)) {
+                m_windowX = g.x();
+                m_windowY = g.y();
+            }
             m_hasWindowGeometry = true;
         }
     }

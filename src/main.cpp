@@ -1578,6 +1578,26 @@ int main(int argc, char** argv)
             return QRect(w->x(), w->y(), w->width(), w->height());
         return {};   // invalid: save() skips the capture
     });
+    // Is the window's reported x/y one the PLATFORM granted, or one it fell
+    // back to? Wayland gives a client no way to choose where a toplevel opens
+    // (xdg_toplevel has no placement request), so setX/setY before or after
+    // show() is ignored and the compositor's own choice - here, the top-left
+    // 0,0 - comes back instead. Without this, save() would adopt that 0,0 and
+    // 250 ms later the debounced write would overwrite the position the user
+    // chose. Registered with the provider, after engine.load(), for the same
+    // declaration-order reason: requestQuit sits before `engine`.
+    crtSettings.setWindowPositionGuard([&engine, &crtSettings]() -> bool {
+        auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
+        if (!w)
+            return false;
+        // Reported top-left while a saved position exists means "not placed":
+        // the compositor declined the request. (No saved position = fresh run,
+        // so whatever the platform says is the truth and there is nothing to
+        // protect.)
+        if (!crtSettings.hasWindowGeometry())
+            return true;
+        return w->x() != 0 || w->y() != 0;
+    });
     // The window exists now, so hand-offs can be shown: the same rule as the
     // command line (openRequestedFiles), then bring the window forward so
     // double-clicking a file feels like it landed.
@@ -1609,6 +1629,15 @@ int main(int argc, char** argv)
             // Off-screen guard: keep the SIZE always, but only restore the
             // POSITION when it lands on a connected screen (an unplugged
             // monitor must not strand the window out of view).
+            //
+            // Platform note (proven 2026-12-01 against this box's KWin): X11
+            // honors this pre-show request; Wayland CANNOT - xdg_toplevel
+            // exposes no placement request, so setX/setY is ignored and the
+            // compositor chooses. Retrying after map was measured and makes no
+            // difference on either platform, so there is deliberately no retry.
+            // The position is still requested (X11 needs it) and still saved
+            // (CrtSettings::save() refuses to adopt a placement the platform
+            // never granted - see setWindowPositionGuard).
             if (CrtSettings::isOnAnyScreen(pos)) {
                 rootWin->setX(pos.x());
                 rootWin->setY(pos.y());
