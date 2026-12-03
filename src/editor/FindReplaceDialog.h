@@ -48,8 +48,12 @@ public:
     QPushButton* findNextButton() const { return m_findNext; }
     QPushButton* replaceButton() const { return m_replace; }
     QPushButton* replaceAllButton() const { return m_replaceAll; }
+    // ▲ / ▼ stepping (2026-12-01): walk the hits without closing the dialog.
+    QPushButton* previousButton() const { return m_previous; }
+    QPushButton* nextButton() const { return m_next; }
 
     void findNext();
+    void findPrevious();
     void replaceOne();
     void replaceAll();
 
@@ -60,6 +64,10 @@ public:
     // The pattern the last dialog left behind - Search > Find Next uses it when
     // the dialog is closed.
     static QString lastPattern();
+    // The options the last search actually ran with, so the composition root
+    // can repeat that search (for the minimap's red hit lines) without a
+    // dialog in hand.
+    static FindReplace::Options lastOptions();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* ev) override;
@@ -85,6 +93,8 @@ private:
     QPushButton* m_findNext = nullptr;
     QPushButton* m_replace = nullptr;
     QPushButton* m_replaceAll = nullptr;
+    QPushButton* m_previous = nullptr;
+    QPushButton* m_next = nullptr;
 
     // The selection as it was when the dialog opened. Find Next selects the hit
     // it finds; if the Selection scope re-read the live selection, choosing it
@@ -93,4 +103,8 @@ private:
     KTextEditor::Range m_capturedSelection;
 
     static QString s_lastPattern;
+    // The options the last search ran with. Remembered beside the pattern so a
+    // dumb view (the minimap's red hit lines) can repeat that search without
+    // a dialog in hand.
+    static FindReplace::Options s_lastOptions;
 };

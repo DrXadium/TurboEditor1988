@@ -116,6 +116,11 @@ private slots:
     // and dev aids show modals directly and a keystroke then leaked to the
     // editor behind the dialog.
     void showing_a_modal_directly_claims_the_keyboard_and_hiding_releases_it();
+
+    // 2026-12-01 (Xadium): "the find / replace dialog needs to be draggable by
+    // the borders to move it out of the way so the user can see the find
+    // results."
+    void a_press_and_drag_on_the_frame_moves_the_frame();
 };
 
 // The chrome the file dock established, on a bare modal: gray panel inside a
@@ -697,6 +702,39 @@ void TstTvModal::escape_cancels_like_the_button()
 
     QTest::keyClick(bright->editor(), Qt::Key_Escape);
     QCOMPARE(s.brightness(), 0.7);
+}
+
+// 2026-12-01 (Xadium): "the find / replace dialog needs to be draggable by the
+// borders to move it out of the way so the user can see the find results."
+// Drag on the black frame - not on a child, not inside the body - and the
+// modal's TOP-LEFT must move by exactly the mouse delta. TV has no title bar;
+// the border row IS the drag handle.
+void TstTvModal::a_press_and_drag_on_the_frame_moves_the_frame()
+{
+    TvModal m;
+    m.resize(480, 300);
+    m.setObjectName(QStringLiteral("dragProbe"));
+    m.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&m));
+
+    const QRect before = m.geometry();
+    QVERIFY(before.isValid());
+
+    const QRect f = m.frameRect();
+    const QPoint from = f.topLeft() + QPoint(4, 4);
+    const QPoint to = from + QPoint(40, 10);
+
+    QTest::mousePress(&m, Qt::LeftButton, Qt::NoModifier, from);
+    QTest::qWait(1);
+    QTest::mouseMove(&m, to, 10);
+    QTest::qWait(1);
+    QTest::mouseRelease(&m, Qt::LeftButton, Qt::NoModifier, to);
+    QTest::qWait(1);
+
+    const QRect after = m.geometry();
+    QVERIFY2(after != before, "the frame did not move at all");
+    QCOMPARE(after.left() - before.left(), 40);
+    QCOMPARE(after.top() - before.top(), 10);
 }
 
 // Reported live (2026-11-19): the Find and Replace dialog's option row was

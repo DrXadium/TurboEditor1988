@@ -72,6 +72,7 @@ QString countText(int n)
 } // namespace
 
 QString FindReplaceDialog::s_lastPattern;
+FindReplace::Options FindReplaceDialog::s_lastOptions;
 
 FindReplaceDialog::FindReplaceDialog(EditorTabManager* tabs, QWidget* parent)
     : TvModal(parent)
@@ -135,6 +136,13 @@ FindReplaceDialog::FindReplaceDialog(EditorTabManager* tabs, QWidget* parent)
     m_replaceAll = addActionButton(tr("Replace All"));
     m_replace = addActionButton(tr("Replace"));
     m_findNext = addActionButton(tr("Find Next"));
+    // ▲ / ▼ step plates, left of Find Next (2026-12-01, Xadium: "there also
+    // needs to be ▼ and ▲ buttons to step through the find results"). The
+    // dialog is draggable, so the hits must be walkable from it.
+    m_next = addActionButton(QStringLiteral("\u25BC"));
+    m_previous = addActionButton(QStringLiteral("\u25B2"));
+    m_next->setToolTip(tr("Go to the next match"));
+    m_previous->setToolTip(tr("Go to the previous match"));
 
     // The fields report their clicks so the ring and the selection show at
     // once: with no active window Qt never delivers a real FocusIn here.
@@ -149,7 +157,7 @@ FindReplaceDialog::FindReplaceDialog(EditorTabManager* tabs, QWidget* parent)
     connect(m_findField, &QLineEdit::textChanged, this, [this](const QString& text) {
         s_lastPattern = text;
         const bool has = !text.isEmpty();
-        for (QPushButton* plate : {m_findNext, m_replace, m_replaceAll})
+        for (QPushButton* plate : {m_findNext, m_previous, m_next, m_replace, m_replaceAll})
             if (plate)
                 plate->setEnabled(has);
     });
@@ -165,10 +173,17 @@ FindReplaceDialog::FindReplaceDialog(EditorTabManager* tabs, QWidget* parent)
 
     m_findField->setText(s_lastPattern);   // pre-fill, and seed the plates' state
     m_findNext->setEnabled(!s_lastPattern.isEmpty());
+    m_previous->setEnabled(!s_lastPattern.isEmpty());
+    m_next->setEnabled(!s_lastPattern.isEmpty());
     m_replace->setEnabled(!s_lastPattern.isEmpty());
     m_replaceAll->setEnabled(!s_lastPattern.isEmpty());
 
     setInitialField(0);
+
+    // The step plates step. They are connected here rather than folded into
+    // textChanged so the enable state above stays a single source of truth.
+    connect(m_previous, &QPushButton::clicked, this, &FindReplaceDialog::findPrevious);
+    connect(m_next, &QPushButton::clicked, this, &FindReplaceDialog::findNext);
 }
 
 void FindReplaceDialog::setScope(Scope scope)
@@ -210,12 +225,18 @@ FindReplace::Options FindReplaceDialog::options() const
     o.regex = m_regexBox && m_regexBox->isChecked();
     // Whole words only exists for plaintext matching.
     o.wholeWords = !o.regex && m_wholeWordsBox && m_wholeWordsBox->isChecked();
+    s_lastOptions = o;   // remembered for lastOptions()
     return o;
 }
 
 QString FindReplaceDialog::lastPattern()
 {
     return s_lastPattern;
+}
+
+FindReplace::Options FindReplaceDialog::lastOptions()
+{
+    return s_lastOptions;
 }
 
 void FindReplaceDialog::setActiveField(QLineEdit* field)
@@ -358,6 +379,76 @@ void FindReplaceDialog::findNext()
     }
 
     const int index = FindReplace::nextHitIndex(hits, from);
+    selectHit(view, text, regionStart + hits.at(index).offset, hits.at(index).length);
+    setStatus(countText(hits.size()));
+}
+
+// Mirror of findNext(), walking left: select the LAST hit that starts before
+// the current selection (or cursor), wrapping to the final hit. Backwards
+// stepping is what the ▲ plate is for - without it Find Next alone can only
+// ever be re-walked forwards, and a hit is impossible to re-read in place.
+void FindReplaceDialog::findPrevious()
+{
+    const QString pattern = m_findField->text();
+    if (pattern.isEmpty() || !m_tabs)
+        return;
+
+    const FindReplace::Options opts = options();
+    if (!FindReplace::isValid(pattern, opts)) {
+        setStatus(tr("Bad pattern"));
+        return;
+    }
+    s_lastPattern = pattern;
+
+    if (scope() == Scope::AllDocuments) {
+        findNextInAllDocuments(pattern, opts);   // its own multi-doc loop
+        return;
+    }
+
+    KTextEditor::Document* doc = m_tabs->activeDocument();
+    KTextEditor::View* view = m_tabs->activeView();
+    if (!doc || !view) {
+        setStatus(tr("Not found"));
+        return;
+    }
+
+    const QString text = doc->text();
+    int regionStart = 0;
+    int regionEnd = text.size();
+    if (scope() == Scope::Selection && m_capturedSelection.isValid()) {
+        regionStart = offsetAt(text, m_capturedSelection.start());
+        regionEnd = offsetAt(text, m_capturedSelection.end());
+    }
+    const QString region = text.mid(regionStart, qMax(0, regionEnd - regionStart));
+
+    const QList<FindReplace::Hit> hits = selectable(FindReplace::findAll(region, pattern, opts));
+    if (hits.isEmpty()) {
+        setStatus(tr("Not found"));
+        return;
+    }
+
+    // The PREVIOUS hit: strictly before the START of the current selection, so
+    // a repeated ▲ walks the document instead of toggling between two hits.
+    int from = 0;
+    if (view->selection()) {
+        const int start = offsetAt(text, view->selectionRange().start());
+        if (start > regionStart)
+            from = start - regionStart;
+    } else {
+        const int cursor = offsetAt(text, view->cursorPosition());
+        if (cursor > regionStart)
+            from = cursor - regionStart;
+    }
+
+    int index = -1;
+    for (int i = hits.size() - 1; i >= 0; --i)
+        if (hits.at(i).offset < from) {
+            index = i;
+            break;
+        }
+    if (index < 0)
+        index = hits.size() - 1;   // wrap to the last hit
+
     selectHit(view, text, regionStart + hits.at(index).offset, hits.at(index).length);
     setStatus(countText(hits.size()));
 }

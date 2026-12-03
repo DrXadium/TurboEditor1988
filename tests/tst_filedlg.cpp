@@ -483,6 +483,40 @@ private slots:
                  QFileInfo(QDir::homePath()).canonicalFilePath());
     }
 
+    // A RELATIVE path must resolve against the dock's current directory, not
+    // the process working directory (bug 2026-12-01, Xadium: "entering a path
+    // to navigate to up top does not work, the display reverts to the current
+    // path"). QFileInfo resolved bare names against QDir::current(), so "sub"
+    // and ".." missed, fell into the treat-as-a-filename branch, and the bar
+    // snapped back to wherever the dialog already was.
+    void path_box_resolves_relative_paths_against_the_dock()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QVERIFY(QDir(dir.path()).mkdir(QStringLiteral("sub")));
+        QVERIFY(QDir(dir.path()).mkdir(QStringLiteral("sub/deeper")));
+        const QString sub = QFileInfo(dir.filePath(QStringLiteral("sub"))).absoluteFilePath();
+        const QString deeper =
+            QFileInfo(dir.filePath(QStringLiteral("sub/deeper"))).absoluteFilePath();
+
+        TvFileDock dock;
+        dock.setDirectory(sub);
+
+        // A child directory, named relatively.
+        dock.setPathText(QStringLiteral("deeper"));
+        dock.navigateToTypedPath();
+        QCOMPARE(QFileInfo(dock.directory()).canonicalFilePath(),
+                 QFileInfo(deeper).canonicalFilePath());
+        QCOMPARE(QFileInfo(dock.pathText()).canonicalFilePath(),
+                 QFileInfo(deeper).canonicalFilePath());
+
+        // Parent, relative to the DOCK (now in deeper) - not to the cwd.
+        dock.setPathText(QStringLiteral(".."));
+        dock.navigateToTypedPath();
+        QCOMPARE(QFileInfo(dock.directory()).canonicalFilePath(),
+                 QFileInfo(sub).canonicalFilePath());
+    }
+
     // The type box is the listing's filter: a glob narrows it, and the two
     // "everything" idioms (bare "*", DOS "*.*", or an empty box) show all.
     void type_box_filters_the_listing()

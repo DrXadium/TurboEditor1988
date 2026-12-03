@@ -3,6 +3,7 @@
 #include <QWidget>
 #include <QStringList>
 #include <QRect>
+#include <QSet>
 
 // Kate-style "scrollbar minimap": a preview of the document painted in the
 // scroll track, a viewport thumb over it, and one scroll button at each end.
@@ -24,6 +25,13 @@ public:
 
     void setLines(const QStringList& lines);
     QStringList lines() const { return m_lines; }
+
+    // Source lines that match the current search, painted red (2026-12-01,
+    // Xadium: "Minimap should also highlight where find results are located
+    // in red text"). Empty clears the marks. The widget stays a dumb view: the
+    // composition root owns the search state and feeds the hit lines.
+    void setFindResultLines(const QSet<int>& lines);
+    QSet<int> findResultLines() const { return m_findResultLines; }
 
     // Which source lines are visible in the editor: firstVisible + count.
     void setViewport(int firstVisibleLine, int visibleLineCount);
@@ -64,6 +72,7 @@ private:
     int lineAt(int y) const;
 
     QStringList m_lines;
+    QSet<int> m_findResultLines;
     int m_viewportFirst = 0;
     int m_viewportCount = 0;
     bool m_dragging = false;

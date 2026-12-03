@@ -144,6 +144,7 @@ MenuBar::MenuBar(QWidget* parent) : QMenuBar(parent)
                                 QStringLiteral("actionSearchReplace"));
     replaceAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+H")));
     added(search, QStringLiteral("Find &Next"), QStringLiteral("actionSearchFindNext"));
+    added(search, QStringLiteral("Find &Previous"), QStringLiteral("actionSearchFindPrevious"));
 
     QMenu* view = addMenu(QStringLiteral("View"));
     // Split view (2026-11-21): a second view of the ACTIVE document (own caret/

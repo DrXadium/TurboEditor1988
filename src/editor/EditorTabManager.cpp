@@ -2382,6 +2382,17 @@ void EditorTabManager::findNext()
     dlg.findNext();
 }
 
+// Mirror of findNext(), walking left (2026-12-01). Search > Find Previous.
+void EditorTabManager::findPrevious()
+{
+    if (FindReplaceDialog::lastPattern().isEmpty()) {
+        findReplace(activeView(), 0);
+        return;
+    }
+    FindReplaceDialog dlg(this);
+    dlg.findPrevious();
+}
+
 void EditorTabManager::syncTabs()
 {
     QStringList titles;

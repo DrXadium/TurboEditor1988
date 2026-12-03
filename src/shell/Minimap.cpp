@@ -15,6 +15,11 @@ const QColor kCyan(0x00, 0xAA, 0xAA);     // end-row fill
 const QColor kBlue(0x00, 0x00, 0xAA);     // preview background + arrow ink
 const QColor kYellow(0xFF, 0xFF, 0x55);   // code ink (editor text colour)
 const QColor kGray(0xAA, 0xAA, 0xAA);     // frame + viewport thumb
+// Find-hit ink (2026-12-01): bright red, clearly past the yellow and the
+// window blue so a hit reads as a hit at preview scale. Not pure black, which
+// spec 1 bans inside the window - and not pure red either, so it sits with the
+// rest of the house palette instead of glaring through the CRT pass.
+const QColor kRed(0xFF, 0x55, 0x55);
 
 const int kFrame = 1;          // 1 px frame around the strip
 const int kButtonHeight = 10;  // one end row, like Kate's scroll buttons
@@ -77,6 +82,14 @@ QSize Minimap::sizeHint() const
 void Minimap::setLines(const QStringList& lines)
 {
     m_lines = lines;
+    update();
+}
+
+void Minimap::setFindResultLines(const QSet<int>& lines)
+{
+    if (m_findResultLines == lines)
+        return;
+    m_findResultLines = lines;
     update();
 }
 
@@ -180,6 +193,8 @@ void Minimap::render(QPainter* painter, const QRect& rect)
             if (y == lastY)
                 continue;   // squeezed: one text row per pixel row
             lastY = y;
+            // A hit line is drawn red; every other line stays editor yellow.
+            painter->setPen(m_findResultLines.contains(i) ? kRed : kYellow);
             painter->drawText(QPointF(body.left(), y + fm.ascent()), m_lines.at(i));
         }
         painter->setClipping(false);

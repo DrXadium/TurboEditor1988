@@ -428,12 +428,24 @@ void TvFileDock::navigateToTypedPath()
     if (text == QLatin1String("~") || text.startsWith(QLatin1String("~/")))
         text = QDir::homePath() + text.mid(1);
 
+    // Resolve a RELATIVE path against the dock's own directory, never the
+    // process working directory (2026-12-01, Xadium: "entering a path to
+    // navigate to up top does not work, the display reverts to the current
+    // path"). QFileInfo resolves bare names against QDir::current(), so "sub"
+    // and ".." used to miss the dock's folder entirely, fall through to the
+    // treat-as-a-filename branch below and snap the bar back. cleanPath()
+    // collapses the ".." it may now contain so the bar reads like a real
+    // location instead of "/a/b/..".
+    const bool wantsDirectory = text.endsWith(QLatin1Char('/'));
+    if (!QDir::isAbsolutePath(text))
+        text = QDir::cleanPath(QDir(m_dir).absoluteFilePath(text));
+
     const QFileInfo fi(text);
     if (fi.isDir()) {                       // an existing directory: just go there
         setDirectory(fi.absoluteFilePath());
         return;
     }
-    if (text.endsWith(QLatin1Char('/'))) {  // a directory that may not exist yet
+    if (wantsDirectory) {                   // a directory that may not exist yet
         setDirectory(text);
         return;
     }

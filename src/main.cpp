@@ -315,6 +315,21 @@ int main(int argc, char** argv)
         QStringList preview;
         const int lineCount = d->lines();
         preview.reserve(lineCount);
+        // Red marks (2026-12-01, Xadium: "Minimap should also highlight where
+        // find results are located in red text"). The dialog is a dumb-view
+        // host too, so the remembered search is repeated here against the
+        // document text and its hit LINES are handed over; the widget only
+        // paints them. Cleared whenever there is nothing to search for.
+        QSet<int> hits;
+        const QString pattern = FindReplaceDialog::lastPattern();
+        if (!pattern.isEmpty()) {
+            const QString text = d->text();
+            const FindReplace::Options opts = FindReplaceDialog::lastOptions();
+            if (FindReplace::isValid(pattern, opts))
+                for (const FindReplace::Hit& hit : FindReplace::findAll(text, pattern, opts))
+                    hits.insert(FindReplace::cursorAt(text, hit.offset).line());
+        }
+        mini->setFindResultLines(hits);
         for (int i = 0; i < lineCount; ++i)
             preview << d->line(i);
         mini->setLines(preview);
@@ -1225,6 +1240,7 @@ int main(int argc, char** argv)
         on(act("actionSearchFind"), [&tabs, &shell] { tabs.findReplace(&shell, 0); });
         on(act("actionSearchReplace"), [&tabs, &shell] { tabs.findReplace(&shell, 1); });
         on(act("actionSearchFindNext"), [&tabs] { tabs.findNext(); });
+        on(act("actionSearchFindPrevious"), [&tabs] { tabs.findPrevious(); });
 
         // View: zoom + checkable toggles
         // View > Open Document in New View (2026-11-21): a second view of the

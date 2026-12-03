@@ -319,6 +319,9 @@ public:
     // item), through the same dialog class so there is ONE matching path.
     void findReplace(QWidget* anchor, int whichField);
     void findNext();
+    // Search > Find Previous: the same repeat-with-the-dialog-closed walk,
+    // leftwards.
+    void findPrevious();
 
     // External-change prompt (2026-11-20). Kate's own modifiedOnDisk never
     // fires in this build (its library carries no file watcher), so this class

@@ -143,6 +143,14 @@ private slots:
     // Reported live (2026-11-19): "the find / replace dialog has a visual
     // glitch in the center where options are not fully visible".
     void the_option_row_is_not_squeezed();
+
+    // 2026-12-01 (Xadium): "there also needs to be ▼ and ▲ buttons to step
+    // through the find results" - previous/or next without leaving the dialog.
+    void the_dialog_offers_previous_and_next_plates();
+    void find_previous_steps_backwards_and_wraps();
+    // The minimap paints hit lines red; it needs to be able to repeat the
+    // LAST search, not a fresh one, so it gets the remembered options too.
+    void the_last_search_is_replayable_by_a_dumb_view();
 };
 
 void TstFindDlg::initTestCase()
@@ -283,7 +291,10 @@ void TstFindDlg::every_control_exists_with_a_usable_geometry()
     QVERIFY2(dlg.findNextButton(), "no Find Next plate");
     QVERIFY2(dlg.replaceButton(), "no Replace plate");
     QVERIFY2(dlg.replaceAllButton(), "no Replace All plate");
-    QCOMPARE(dlg.buttonCount(), 4);   // the three action plates + Cancel
+    // Cancel, Replace All, Replace, Find Next, ▼, ▲.
+    QCOMPARE(dlg.buttonCount(), 6);
+    QVERIFY2(dlg.previousButton(), "no previous plate");
+    QVERIFY2(dlg.nextButton(), "no next plate");
 
     const QRect f = dlg.frameRect();
     QVERIFY2(f.width() > 0, "no frame rect");
@@ -695,6 +706,56 @@ void TstFindDlg::find_next_wraps_to_the_top()
     QCOMPARE(selectedText(tabs), QStringLiteral("one"));
 }
 
+// Xadium 2026-12-01: ▼ and ▲ plates so the hits can be stepped through while
+// the dialog stays open (it is draggable now, so the results must be walkable
+// from the dialog itself).
+void TstFindDlg::the_dialog_offers_previous_and_next_plates()
+{
+    EditorTabManager tabs;
+    seedDocument(tabs, QStringLiteral("one two one"));
+    FindReplaceDialog dlg(&tabs);
+    dlg.resize(dlg.sizeHint());
+    dlg.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+
+    QVERIFY2(dlg.previousButton(), "the dialog has no previous plate");
+    QVERIFY2(dlg.nextButton(), "the dialog has no next plate");
+    QVERIFY(dlg.previousButton()->isVisible());
+    QVERIFY(dlg.nextButton()->isVisible());
+
+    // The plates must actually step, not just exist.
+    dlg.findField()->setText(QStringLiteral("one"));
+    dlg.nextButton()->click();
+    QCOMPARE(tabs.activeView()->cursorPosition().column(), 0);
+    dlg.nextButton()->click();
+    QCOMPARE(tabs.activeView()->cursorPosition().column(), 8);
+    dlg.previousButton()->click();
+    QCOMPARE(tabs.activeView()->cursorPosition().column(), 0);
+}
+
+void TstFindDlg::find_previous_steps_backwards_and_wraps()
+{
+    EditorTabManager tabs;
+    seedDocument(tabs, QStringLiteral("one two one"));
+    FindReplaceDialog dlg(&tabs);
+    dlg.resize(dlg.sizeHint());
+    dlg.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+
+    dlg.findField()->setText(QStringLiteral("one"));
+    dlg.findNext();                                       // hit 0
+    dlg.findNext();                                       // hit 1 (col 8)
+    QCOMPARE(tabs.activeView()->cursorPosition().column(), 8);
+
+    dlg.findPrevious();                                   // back to hit 0
+    QCOMPARE(selectedText(tabs), QStringLiteral("one"));
+    QCOMPARE(tabs.activeView()->cursorPosition().column(), 0);
+
+    dlg.findPrevious();                                   // wraps to the last
+    QCOMPARE(tabs.activeView()->cursorPosition().column(), 8);
+    QCOMPARE(selectedText(tabs), QStringLiteral("one"));
+}
+
 void TstFindDlg::find_next_across_all_documents_switches_tab()
 {
     EditorTabManager tabs;
@@ -977,6 +1038,38 @@ void TstFindDlg::the_option_row_is_not_squeezed()
     QLabel* status = dlg.findChild<QLabel*>(QStringLiteral("findStatus"));
     QVERIFY2(status, "no status label");
     QVERIFY2(status->height() >= status->sizeHint().height(), "the status line was squeezed");
+}
+
+// The minimap is a dumb view (crt-shell does not link KTextEditor), so it
+// repeats the remembered search to find the hit lines it paints red. That
+// repeat needs the OPTIONS of the last search, not whatever a fresh dialog
+// would default to - otherwise a case-sensitive search shows up in the
+// minimap as a case-insensitive one.
+void TstFindDlg::the_last_search_is_replayable_by_a_dumb_view()
+{
+    FindReplace::Options before;
+    before.caseSensitive = FindReplaceDialog::lastOptions().caseSensitive;
+
+    EditorTabManager tabs;
+    seedDocument(tabs, QStringLiteral("alpha beta"));
+    FindReplaceDialog dlg(&tabs);
+    dlg.resize(dlg.sizeHint());
+    dlg.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+
+    // Turn case sensitivity on, then run a search that uses it.
+    dlg.caseBox()->setChecked(true);
+    dlg.findField()->setText(QStringLiteral("alpha"));
+    dlg.findNext();
+
+    const FindReplace::Options replayed = FindReplaceDialog::lastOptions();
+    QVERIFY2(replayed.caseSensitive,
+             "the last search did not remember that case sensitivity was on");
+    QCOMPARE(replayed.wholeWords, dlg.options().wholeWords);
+    QCOMPARE(replayed.regex, dlg.options().regex);
+    QVERIFY2(!replayed.wholeWords || !replayed.regex,
+             "whole words and regex must not both be reported as on");
+    Q_UNUSED(before);
 }
 
 QTEST_MAIN(TstFindDlg)

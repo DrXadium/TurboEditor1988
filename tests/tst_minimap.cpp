@@ -304,6 +304,47 @@ private slots:
         QCOMPARE(lines.count(), 1);
         QVERIFY(lines.at(0).at(0).toInt() > 0);   // wheel down -> scroll down
     }
+
+    // 9. Xadium 2026-12-01: "Minimap should also highlight where find results
+    //    are located in red text." A hit line paints RED where every other
+    //    line paints the editor yellow - and only the lines that were asked
+    //    for, so an untouched document keeps its all-yellow preview.
+    void find_results_paint_their_lines_in_red() {
+        Minimap mm;
+        QStringList lines;
+        for (int i = 0; i < 100; ++i)
+            lines << QStringLiteral("line %1").arg(i);
+        mm.setLines(lines);
+        mm.resize(96, 400);
+
+        const QColor kRed(0xFF, 0x55, 0x55);
+        const QColor kYellow(0xFF, 0xFF, 0x55);
+        const QRect body = mm.bodyRect();
+
+        // No hits yet: nothing red anywhere in the preview.
+        QImage plain = render(mm, QSize(96, 400));
+        QVERIFY2(countColor(plain, body, kRed, 12) == 0,
+                 "an untouched preview already shows red");
+
+        // Two hit lines: each paints red instead of yellow.
+        mm.setFindResultLines({2, 50});
+        const QImage marked = render(mm, QSize(96, 400));
+        QVERIFY2(countColor(marked, body, kRed, 12) >= 2,
+                 "the flagged lines did not paint red");
+        const auto redBands = inkBands(marked, body, kRed, 12);
+        QVERIFY2(redBands.size() == 2,
+                 qPrintable(QStringLiteral("red bands=%1, expected 2").arg(redBands.size())));
+
+        // The other 98 lines are still the editor yellow.
+        QVERIFY2(countColor(marked, body, kYellow, 40) >= 90,
+                 "marking two hits turned the whole preview red");
+
+        // Clearing the flags puts the preview back to plain yellow.
+        mm.setFindResultLines({});
+        const QImage cleared = render(mm, QSize(96, 400));
+        QVERIFY2(countColor(cleared, body, kRed, 12) == 0,
+                 "clearing the find results left red behind");
+    }
 };
 
 int main(int argc, char** argv)

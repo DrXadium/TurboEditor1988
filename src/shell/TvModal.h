@@ -73,6 +73,9 @@ protected:
     void resizeEvent(QResizeEvent*) override;
     // Claims/releases the shell's keyboard on Show/Hide (see .cpp).
     bool eventFilter(QObject* watched, QEvent* ev) override;
+    void mousePressEvent(QMouseEvent* ev) override;
+    void mouseMoveEvent(QMouseEvent* ev) override;
+    void mouseReleaseEvent(QMouseEvent* ev) override;
 
 private:
     struct Button {
@@ -91,4 +94,10 @@ private:
     QWidget* m_body = nullptr;
     QList<Button> m_buttons;
     QRect m_frameRect;
+    // In-widget drag state (2026-12-01, Xadium): the find/replace dialog must
+    // be draggable by its borders to clear the results. The shell is a
+    // WA_DontShowOnScreen widget, so the compositor's own window move is not
+    // available here - the modal drags itself with mouse events instead.
+    bool m_dragging = false;
+    QPoint m_dragOffset;
 };

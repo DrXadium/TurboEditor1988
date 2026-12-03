@@ -8,6 +8,7 @@
 #include <QEventLoop>
 #include <QFontMetrics>
 #include <QKeyEvent>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPaintEvent>
 #include <QPushButton>
@@ -85,6 +86,84 @@ bool TvModal::eventFilter(QObject* watched, QEvent* ev)
         }
     }
     return QWidget::eventFilter(watched, ev);
+}
+
+// The frame is the drag handle. TV has no title bar, so the black border row
+// - and only it: a press on a child is the child's own business - moves the
+// modal by the mouse delta. The drag is CLAMPED to the widget's parent so the
+// dialog can be parked over the result area but never walked off the edge and
+// out of reach.
+void TvModal::mousePressEvent(QMouseEvent* ev)
+{
+    m_dragging = false;
+    if (ev->button() != Qt::LeftButton) {
+        QWidget::mousePressEvent(ev);
+        return;
+    }
+    const QPoint at = ev->pos();
+    // Only the black border row and the title row are the handle: a press on
+    // a child (the fields, the plates) or inside the body is that child's own
+    // business and must not drag the whole dialog out from under it.
+    const QRect inner = m_frameRect.adjusted(
+        cellWidth() + kPad, cellHeight() + kPad, -(cellWidth() + kPad),
+        -(cellHeight() + kPad));
+    if (!m_frameRect.contains(at) || inner.contains(at)) {
+        QWidget::mousePressEvent(ev);
+        return;
+    }
+    m_dragging = true;
+    m_dragOffset = at;
+    ev->accept();
+}
+
+void TvModal::mouseMoveEvent(QMouseEvent* ev)
+{
+    if (!m_dragging) {
+        QWidget::mouseMoveEvent(ev);
+        return;
+    }
+    const QPoint delta = ev->pos() - m_dragOffset;
+    if (delta.isNull()) {
+        ev->accept();
+        return;
+    }
+
+    QPoint to = pos() + delta;
+    const QRect bound(parentWidget() ? parentWidget()->rect() : rect());
+    // Never let the modal leave its parent: only the top-left can be pinned
+    // when there is not enough room to slide it clear.
+    const QSize s = size();
+    // A modal larger than its anchor (or a zero-sized one, straight out of a
+    // test) must still be draggable: no room means no clamp, not "no movement".
+    const int loX = qMin(0, bound.left());
+    const int hiX = qMax(bound.right() - s.width() + 1, loX);
+    const int loY = qMin(0, bound.top());
+    const int hiY = qMax(bound.bottom() - s.height() + 1, loY);
+    const bool clamp = hiX >= loX && hiY >= loY && hiX > loX;
+    if (clamp) {
+        to.setX(qBound(loX, to.x(), hiX));
+        to.setY(qBound(loY, to.y(), hiY));
+    }
+
+    const QPoint applied = to - pos();
+    if (applied != QPoint(0, 0)) {
+        move(to);
+        // The grab is relative to the widget, so the origin tracks the move:
+        // the cursor must stay on the same frame cell, not lag behind it.
+        m_dragOffset += applied;
+    }
+    ev->accept();
+}
+
+void TvModal::mouseReleaseEvent(QMouseEvent* ev)
+{
+    const bool wasDragging = m_dragging;
+    m_dragging = false;
+    if (wasDragging) {
+        ev->accept();
+        return;
+    }
+    QWidget::mouseReleaseEvent(ev);
 }
 
 void TvModal::setBody(QWidget* body)

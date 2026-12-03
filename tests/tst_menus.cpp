@@ -1053,6 +1053,8 @@ private slots:
             QStringLiteral("actionEditRemoveBreaks"),
             QStringLiteral("actionSearchFind"),
             QStringLiteral("actionSearchFindNext"),
+            // 2026-12-01 (Xadium): step through hits in both directions.
+            QStringLiteral("actionSearchFindPrevious"),
             // Find and Replace (2026-11-18): the Search menu offers Replace.
             QStringLiteral("actionSearchReplace"),
             QStringLiteral("actionViewZoomIn"), QStringLiteral("actionViewZoomOut"),
